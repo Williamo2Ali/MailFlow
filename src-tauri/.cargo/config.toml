@@ -1,0 +1,10 @@
+# This machine has 16 GB of RAM and a fixed 4 GB page file. Cargo's default of
+# one rustc job per core (20 here) exhausts memory and surfaces as
+# "os error 1455" instead of an out-of-memory message.
+[build]
+jobs = 4
+
+# Line tables are enough to point at a panic; full debug info is not needed for
+# the desktop shell and roughly doubles the memory each rustc job needs.
+[profile.dev]
+debug = "line-tables-only"

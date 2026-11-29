@@ -1,0 +1,5 @@
+{
+  "_comment": "Copy this file to microsoft-client.json and fill in the application (client) id of your Microsoft Entra app registration. See README, section 3, 'Microsoft (Entra) setup'.",
+  "client_id": "",
+  "tenant": "common"
+}

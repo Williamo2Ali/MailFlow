@@ -1,0 +1,4022 @@
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@source "../src";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "DM Sans", sans-serif;
+  --font-display: "Manrope", sans-serif;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--background);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--primary);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--primary-foreground);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--primary);
+  --color-sidebar: var(--sidebar);
+  --color-success: var(--success);
+  --color-subtle: var(--subtle);
+  --color-overlay: var(--overlay);
+}
+
+:root {
+  --radius: 8px;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.255 0.015 165);
+  --card: oklch(1 0 0);
+  --primary: oklch(0.43 0.095 166);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.969 0.004 165);
+  --muted: oklch(0.969 0.004 165);
+  --muted-foreground: oklch(0.56 0.012 165);
+  --subtle: oklch(0.68 0.01 165);
+  --accent: oklch(0.946 0.025 163);
+  --destructive: oklch(0.57 0.19 28);
+  --border: oklch(0.925 0.006 165);
+  --sidebar: oklch(0.981 0.003 165);
+  --success: oklch(0.57 0.12 162);
+  --warning: oklch(0.72 0.15 68);
+  /* Message links use a conventional blue so they read as links even when a
+     sender's inline styles try to make them look like body text. */
+  --link: oklch(0.55 0.18 255);
+  --link-hover: oklch(0.47 0.19 255);
+  --overlay: oklch(0.2 0.02 165 / 28%);
+  --selection: oklch(0.962 0.018 163);
+  --brand-soft: oklch(0.91 0.04 161);
+  --avatar-peach: oklch(0.936 0.045 52);
+  --avatar-peach-ink: oklch(0.53 0.12 46);
+  --avatar-blue: oklch(0.931 0.033 246);
+  --avatar-blue-ink: oklch(0.51 0.13 247);
+  --avatar-rose: oklch(0.936 0.033 15);
+  --avatar-rose-ink: oklch(0.55 0.13 15);
+  --avatar-lilac: oklch(0.935 0.025 299);
+  --avatar-lilac-ink: oklch(0.52 0.12 299);
+  --provider-red: oklch(0.61 0.21 27);
+  --provider-blue: oklch(0.56 0.18 253);
+  --provider-blue-light: oklch(0.7 0.13 237);
+  --provider-green: oklch(0.65 0.16 149);
+  --provider-yellow: oklch(0.82 0.17 85);
+  --favorite: oklch(0.77 0.16 81);
+  --shadow-float: 0 18px 70px oklch(0.2 0.02 165 / 13%), 0 2px 8px oklch(0.2 0.02 165 / 5%);
+  --shadow-subtle: 0 2px 4px oklch(0.2 0.02 165 / 3%);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  a {
+    touch-action: manipulation;
+  }
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+  button {
+    cursor: pointer;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  p {
+    margin: 0;
+  }
+  a {
+    text-decoration: none;
+  }
+  ::selection {
+    background: var(--brand-soft);
+  }
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 5px;
+    background: var(--border);
+  }
+  input[type="checkbox"] {
+    accent-color: var(--primary);
+    width: 14px;
+    height: 14px;
+    cursor: pointer;
+  }
+}
+
+.app-frame {
+  height: 100dvh;
+  min-height: 480px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* The desktop title bar is part of the window chrome; the browser has none. */
+  --chrome-height: 0px;
+}
+.app-frame.desktop {
+  --chrome-height: 34px;
+}
+.titlebar {
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 14px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.titlebar-brand {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+.titlebar-controls {
+  margin-left: auto;
+  display: flex;
+  align-self: stretch;
+}
+.titlebar-controls button {
+  width: 46px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  transition: background-color 120ms ease;
+}
+.titlebar-controls button:hover {
+  background: oklch(1 0 0 / 16%);
+}
+.titlebar-controls button.titlebar-close:hover {
+  background: oklch(0.577 0.245 27);
+}
+.titlebar-controls svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.9;
+}
+.app-header {
+  height: 77px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding-right: 28px;
+  gap: 28px;
+  background: var(--background);
+}
+.brand {
+  width: 246px;
+  flex-shrink: 0;
+  padding-left: 26px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--foreground);
+}
+.brand-name {
+  font-family: var(--font-display);
+  font-size: 23px;
+  font-weight: 800;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+}
+.brand-mark img {
+  width: 33px;
+  height: 33px;
+  object-fit: contain;
+}
+.header-search {
+  height: 38px;
+  width: 450px;
+  max-width: 40%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 12px;
+  color: var(--subtle);
+}
+.header-search input {
+  border: 0;
+  background: transparent;
+  outline: none;
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+  color: var(--foreground);
+}
+.header-search input::placeholder {
+  color: var(--muted-foreground);
+}
+.search-key {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--background);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.header-divider {
+  width: 1px;
+  height: 25px;
+  background: var(--border);
+  margin: 0 3px;
+}
+.compose-button {
+  min-width: 117px;
+  height: 37px;
+  font-size: 12px;
+  box-shadow: var(--shadow-subtle);
+}
+.icon-button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+  border-radius: 5px;
+}
+.icon-button svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.65;
+}
+.notification-button {
+  position: relative;
+}
+.notification-button.has-unread::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  border: 2px solid var(--background);
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  box-sizing: content-box;
+}
+.avatar {
+  width: 35px;
+  height: 35px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  background: var(--accent);
+  color: var(--primary);
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.avatar-lg {
+  width: 41px;
+  height: 41px;
+  font-size: 14px;
+}
+.avatar-sm {
+  width: 30px;
+  height: 30px;
+  font-size: 10px;
+}
+.avatar-peach {
+  background: var(--avatar-peach);
+  color: var(--avatar-peach-ink);
+}
+.avatar-blue {
+  background: var(--avatar-blue);
+  color: var(--avatar-blue-ink);
+}
+.avatar-rose {
+  background: var(--avatar-rose);
+  color: var(--avatar-rose-ink);
+}
+.avatar-lilac {
+  background: var(--avatar-lilac);
+  color: var(--avatar-lilac-ink);
+}
+.avatar-brand {
+  background: var(--foreground);
+  color: var(--background);
+}
+.profile-button {
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.app-sidebar {
+  width: 246px;
+  flex-shrink: 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 17px 18px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  transition:
+    width 380ms cubic-bezier(0.4, 0, 0.2, 1) 60ms,
+    padding 380ms cubic-bezier(0.4, 0, 0.2, 1) 60ms;
+}
+.sidebar-toggle {
+  display: none;
+}
+.sidebar-resizer {
+  width: 7px;
+  margin-left: -4px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 6;
+  cursor: col-resize;
+}
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.sidebar-resizer:hover::after,
+.sidebar-resizer.dragging::after {
+  background: var(--brand-soft);
+}
+body.resizing-sidebar {
+  cursor: col-resize;
+  user-select: none;
+}
+/* Dragging must track the pointer exactly, so the width animation is off. */
+body.resizing-sidebar .app-sidebar {
+  transition: none;
+}
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 11px;
+  margin-bottom: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.account-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sidebar-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: 37px;
+  padding: 0 12px;
+  gap: 11px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-weight: 400;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    padding 320ms cubic-bezier(0.4, 0, 0.2, 1) 60ms,
+    gap 320ms cubic-bezier(0.4, 0, 0.2, 1) 60ms;
+}
+.sidebar-item svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.65;
+  flex-shrink: 0;
+}
+/* The text half of a sidebar row. It slides and fades out when the sidebar
+   becomes an icon rail, and comes back a beat after the rail opens. */
+.sidebar-label {
+  display: inline-block;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 420px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 180ms ease 170ms,
+    transform 220ms cubic-bezier(0.4, 0, 0.2, 1) 170ms,
+    max-width 320ms cubic-bezier(0.4, 0, 0.2, 1) 60ms;
+}
+.sidebar-item.active {
+  background: var(--accent);
+  color: var(--primary);
+  font-weight: 600;
+}
+.sidebar-item.all-accounts {
+  margin-bottom: 6px;
+  color: var(--foreground);
+  font-weight: 600;
+}
+.sidebar-item.account-item {
+  padding-right: 8px;
+  gap: 9px;
+  font-size: 11px;
+}
+.sidebar-item.account-item .provider-icon {
+  width: 17px;
+  height: 17px;
+}
+.item-count {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  transition:
+    opacity 140ms ease 170ms,
+    max-width 220ms ease;
+}
+.active .item-count,
+.selected .item-count {
+  color: var(--primary);
+}
+.active-dot {
+  height: 5px;
+  width: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  margin-left: auto;
+  transition:
+    opacity 140ms ease,
+    max-width 220ms ease;
+}
+.sidebar-rule {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 16px 10px 21px;
+}
+.folder-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.folder-nav .sidebar-item {
+  height: 37px;
+}
+.folder-nav .active .item-count {
+  background: var(--brand-soft);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+/* The local archive is its own destination, not another provider mailbox. */
+.archive-nav-item {
+  margin-top: 10px;
+}
+.archive-nav-item.active .item-count {
+  background: var(--brand-soft);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.labels-section {
+  margin-top: 30px;
+}
+.label-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.label-row .sidebar-item {
+  flex: 1;
+  min-width: 0;
+  padding-right: 26px;
+}
+.label-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.label-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  margin: 0 4px;
+}
+.label-edit {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.label-row:hover .label-edit,
+.label-edit:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.labels-empty {
+  padding: 2px 12px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.label-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.label-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.form-error {
+  font-size: 10px;
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+.label-menu-empty {
+  max-width: 180px;
+  padding: 8px 10px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.sidebar-bottom {
+  margin-top: auto;
+  padding-top: 28px;
+}
+.storage {
+  margin: 18px 12px 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.storage-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.storage-heading span:last-child {
+  margin-left: auto;
+  font-size: 9px;
+  color: var(--subtle);
+}
+.storage-track {
+  height: 3px;
+  background: var(--border);
+  border-radius: 3px;
+  margin-top: 10px;
+  overflow: hidden;
+}
+.storage-track::after {
+  display: block;
+  content: "";
+  width: 24%;
+  height: 100%;
+  background: var(--primary);
+  border-radius: 3px;
+}
+.storage-caption {
+  color: var(--subtle);
+  font-size: 9px;
+  margin-top: 7px;
+}
+.main-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.status-bar {
+  height: 27px;
+  padding: 0 19px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid var(--border);
+  background: var(--sidebar);
+  color: var(--muted-foreground);
+  font-size: 9px;
+  flex-shrink: 0;
+}
+.status-bar span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-dot {
+  display: inline-block;
+  height: 5px;
+  width: 5px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.status-dot.warn {
+  background: #b45309;
+}
+.status-link {
+  color: #b45309;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.status-link:hover {
+  color: #92400e;
+}
+.provider-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  overflow: visible;
+}
+.provider-red {
+  fill: var(--provider-red);
+}
+.provider-blue {
+  fill: var(--provider-blue);
+}
+.provider-blue-light {
+  fill: var(--provider-blue-light);
+}
+.provider-green {
+  fill: var(--provider-green);
+}
+.provider-yellow {
+  fill: var(--provider-yellow);
+}
+.provider-paper {
+  fill: var(--background);
+}
+.inbox-layout {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+}
+/* Gmail-style one-column reading: the list fills the content area and gives way
+   to the message when one is open. The ≤900 px rules stay independent. */
+.inbox-layout.single-pane .email-list-panel {
+  width: 100%;
+  min-width: 0;
+  border-right: 0;
+}
+.inbox-layout.single-pane.reading-open .email-list-panel {
+  display: none;
+}
+.inbox-layout.single-pane .reading-panel {
+  width: 100%;
+}
+.inbox-layout.single-pane .mobile-back {
+  display: none;
+}
+/* One exit control in the single column: the toolbar's close X returns to the
+   list of the folder, account, and filters the message was opened from. */
+.inbox-layout.single-pane .reading-panel:not(.fullscreen) .reading-close {
+  display: flex;
+}
+.inbox-layout.single-pane .reading-panel:not(.fullscreen) .reading-expand {
+  display: none;
+}
+/* One-column reading: the list header drops the account line (the sidebar marks
+   the active account) and carries the tabs beside the title, so the list starts
+   two compact rows lower instead of three. */
+.inbox-layout.single-pane .inbox-heading {
+  height: 60px;
+  padding: 0 22px;
+  align-items: center;
+}
+.inbox-layout.single-pane .inbox-heading p {
+  display: none;
+}
+.inbox-layout.single-pane .heading-tabs {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  margin-left: auto;
+  padding-left: 16px;
+  min-width: 0;
+}
+.inbox-layout.single-pane .heading-tabs .mail-tabs {
+  height: 100%;
+  padding: 0;
+  border-bottom: 0;
+  gap: 18px;
+}
+.email-list-panel {
+  width: 388px;
+  min-width: 330px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  /* Lets the toolbar adapt to this column, not the whole window. */
+  container-type: inline-size;
+}
+.inbox-heading {
+  height: 92px;
+  padding: 25px 23px 17px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+/* Kept in the markup for later. It opened the inbox options menu, whose
+   actions already live in the reading pane, the tabs, and the filter controls. */
+.inbox-options {
+  display: none;
+}
+.heading-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.heading-title h1 {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 750;
+}
+.heading-count {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+/* The selection count lives next to the folder name, so the bulk toolbar has
+   room for every action button. */
+.heading-count.selection {
+  color: var(--primary);
+  background: var(--brand-soft);
+  border-color: transparent;
+  font-weight: 600;
+}
+.inbox-heading p {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  margin-top: 6px;
+}
+.list-tools {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 20px;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.list-tools > input {
+  margin-right: 1px;
+}
+.list-tools .icon-button {
+  width: 22px;
+  height: 26px;
+}
+.tool-divider {
+  width: 1px;
+  height: 15px;
+  background: var(--border);
+}
+.list-filters {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.bulk-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  min-width: 0;
+}
+.bulk-tools .icon-button {
+  width: 26px;
+  height: 26px;
+}
+/* Narrow list column: tighten the toolbar so every bulk action stays inside. */
+@container (max-width: 340px) {
+  .list-tools {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .bulk-tools {
+    gap: 2px;
+  }
+  .bulk-tools .icon-button {
+    width: 22px;
+  }
+  /* The inbox-type button keeps its icon and tooltip, not its label. */
+  .inbox-type-label {
+    display: none;
+  }
+}
+.filter-trigger {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  gap: 6px;
+  padding: 0;
+  height: 26px;
+}
+.filter-trigger svg {
+  width: 13px;
+  height: 13px;
+}
+/* Empty trash sits beside Refresh and keeps only its icon in a narrow column. */
+.empty-trash {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  gap: 6px;
+  padding: 0;
+  height: 26px;
+  white-space: nowrap;
+}
+.empty-trash svg {
+  width: 13px;
+  height: 13px;
+}
+@container (max-width: 340px) {
+  .empty-trash .empty-trash-label {
+    display: none;
+  }
+}
+.mail-tabs {
+  height: 47px;
+  display: flex;
+  gap: 23px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.mail-tab {
+  height: 100%;
+  border-radius: 0;
+  padding: 0 2px;
+  border-bottom: 2px solid transparent;
+  gap: 7px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.mail-tab.active {
+  border-bottom-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+.tab-number {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--secondary);
+}
+.mail-tab.active .tab-number {
+  background: var(--accent);
+}
+.email-list {
+  overflow-y: auto;
+  flex: 1;
+}
+.date-divider {
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  padding: 14px 23px 7px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+/* Priority Inbox: a heading per group, drawn like the date divider so the list
+   keeps one rhythm. */
+.mail-section-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--primary);
+  padding: 14px 23px 7px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+}
+.mail-section-count {
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.email-row {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  min-height: 111px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  padding: 17px 20px 15px 22px;
+  text-align: left;
+  transition: background 150ms ease;
+  cursor: pointer;
+  outline-offset: -3px;
+}
+.email-row:hover {
+  background: var(--sidebar);
+}
+.email-row.selected {
+  background: var(--selection);
+}
+.email-row.checked {
+  background: var(--selection);
+}
+/* A checkbox is a white box with a green tick: the inverse of the default
+   filled green square, and the same size everywhere in the list. */
+.mail-check {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex-shrink: 0;
+  border: 1.5px solid var(--border);
+  border-radius: 3px;
+  background: var(--background);
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+.mail-check:hover {
+  border-color: var(--primary);
+}
+.mail-check:checked {
+  border-color: var(--primary);
+  background: var(--background);
+}
+.mail-check:checked::before {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 2px solid var(--primary);
+  border-bottom: 2px solid var(--primary);
+  transform: translateY(-1px) rotate(-45deg);
+}
+.mail-check:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.email-row-check {
+  position: absolute;
+  left: 4px;
+  top: 18px;
+}
+.email-row.selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--primary);
+}
+.email-row .avatar {
+  margin-top: 1px;
+  width: 34px;
+  height: 34px;
+}
+.email-row-content {
+  flex: 1;
+  min-width: 0;
+}
+.email-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.sender-name {
+  font-size: calc(11px * var(--mail-scale, 1));
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.email-row.unread .sender-name {
+  font-weight: 700;
+}
+.unread-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+  flex-shrink: 0;
+}
+.email-time {
+  font-size: 9px;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.email-row.unread .email-time {
+  color: var(--primary);
+}
+.email-row-subject {
+  font-size: calc(11px * var(--mail-scale, 1));
+  line-height: 1.5;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: 6px;
+}
+.email-row.unread .email-row-subject {
+  font-weight: 600;
+  color: var(--primary);
+}
+.email-row-preview {
+  color: var(--muted-foreground);
+  font-size: calc(10px * var(--mail-scale, 1));
+  line-height: 1.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 3px;
+}
+.email-row-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 9px;
+  gap: 8px;
+}
+.email-row-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--subtle);
+}
+.email-row-end .icon-button {
+  width: 15px;
+  height: 15px;
+}
+.email-row-end svg {
+  width: 12px;
+  height: 12px;
+}
+.email-row-end .starred {
+  color: var(--favorite);
+}
+.email-row-end .important,
+.important {
+  color: var(--favorite);
+}
+.important svg {
+  fill: currentColor;
+}
+.archive-badge {
+  display: inline-flex;
+  align-items: center;
+  color: var(--primary);
+  opacity: 0.85;
+}
+/* The archive's own search row sits under the heading, not in the toolbar. */
+.archive-filters {
+  margin-left: 0;
+  padding: 10px 22px 0;
+}
+/* A quiet marker that this reading pane is a local copy, not live mail. */
+.archive-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
+  border-radius: 999px;
+  color: var(--primary);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.starred svg {
+  fill: currentColor;
+}
+.email-tag {
+  font-size: 8px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  color: var(--muted-foreground);
+  border: 1px solid var(--border);
+  line-height: 1.25;
+}
+.email-tag.design {
+  color: var(--primary);
+  border-color: var(--brand-soft);
+  background: var(--accent);
+}
+.email-tag.work {
+  color: var(--avatar-blue-ink);
+  background: var(--avatar-blue);
+  border-color: transparent;
+}
+.email-tag.personal {
+  color: var(--avatar-peach-ink);
+  background: var(--avatar-peach);
+  border-color: transparent;
+}
+.email-tag.label-chip {
+  background: transparent;
+  color: var(--muted-foreground);
+  border-color: var(--border);
+}
+.list-footer {
+  height: 37px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px 0 23px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  font-size: 9px;
+  color: var(--muted-foreground);
+}
+.list-footer > span:last-child {
+  display: flex;
+  gap: 2px;
+}
+.list-footer .icon-button {
+  width: 22px;
+  height: 24px;
+}
+.reading-panel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  /* The toolbar adapts to this pane, not to the whole window. */
+  container-type: inline-size;
+}
+/* Full-screen reading fills everything below the desktop title bar, which stays
+   visible so the window can still be moved, minimised, and closed. The reading
+   column is centred rather than stretched into unreadably long lines. */
+.reading-panel.fullscreen {
+  position: fixed;
+  inset: var(--chrome-height) 0 0 0;
+  z-index: 48;
+  background: var(--background);
+  animation: reading-fullscreen-in 160ms ease-out;
+}
+@keyframes reading-fullscreen-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.reading-panel.fullscreen .reading-toolbar {
+  /* Half the gutter the 960 px column leaves in the normal reading view. */
+  padding-inline: max(24px, calc((100% - 960px) / 4));
+}
+.reading-panel.fullscreen .reading-content {
+  padding: 42px max(24px, calc((100% - 960px) / 4)) 54px;
+}
+/* Full screen already has its own X to leave the overlay; hiding the message
+   close keeps two identical icons from sitting next to each other. */
+.reading-panel.fullscreen .reading-close {
+  display: none;
+}
+.reading-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 57px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 25px;
+  flex-shrink: 0;
+}
+.reading-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.reading-tools .tool-divider {
+  margin: 0 3px;
+}
+.reading-position {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 10px;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.reading-position > span {
+  margin-right: 4px;
+  white-space: nowrap;
+}
+/* Narrow reading pane: tighten the toolbar before anything can collide. */
+@container (max-width: 640px) {
+  .reading-toolbar {
+    padding: 0 14px;
+  }
+  .reading-tools {
+    gap: 4px;
+  }
+  .reading-tools .tool-divider {
+    margin: 0 1px;
+  }
+}
+@container (max-width: 520px) {
+  .reading-tools .tool-divider {
+    display: none;
+  }
+  .reading-tools .icon-button {
+    width: 26px;
+    height: 26px;
+  }
+  /* The count is the first thing to go; the arrows and the full-screen
+     control are what the toolbar cannot do without. */
+  .reading-position > span:first-child {
+    display: none;
+  }
+}
+.reading-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 34px 36px 27px;
+}
+.email-subject-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  justify-content: space-between;
+}
+.email-subject-heading h2 {
+  font-family: var(--font-display);
+  font-size: calc(22px * var(--mail-scale, 1));
+  line-height: 1.5;
+  font-weight: 700;
+  max-width: 475px;
+}
+.email-subject-heading > .icon-button {
+  margin-top: 3px;
+}
+/* Star and importance sit as one pair at the end of the subject line. */
+.subject-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 3px;
+}
+.message-labels {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 11px;
+}
+.message-labels .email-tag {
+  font-size: 9px;
+  padding: 3px 7px;
+}
+.sender-details {
+  display: flex;
+  align-items: center;
+  margin-top: 30px;
+  gap: 12px;
+}
+.sender-details-main {
+  flex: 1;
+  min-width: 0;
+}
+.sender-details-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: calc(12px * var(--mail-scale, 1));
+}
+.sender-address {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.recipient-line {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.delivery-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sidebar);
+}
+.delivery-banner-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted-foreground);
+}
+.delivery-banner-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.delivery-banner-copy strong {
+  font-size: 11px;
+  line-height: 1.4;
+}
+.delivery-banner-copy span {
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.delivery-banner.accepted {
+  border-color: color-mix(in oklab, var(--success) 34%, var(--border));
+  background: color-mix(in oklab, var(--success) 8%, var(--background));
+}
+.delivery-banner.accepted .delivery-banner-icon {
+  color: var(--success);
+}
+.delivery-banner.bounced,
+.delivery-banner.failed {
+  border-color: color-mix(in oklab, var(--destructive) 34%, var(--border));
+  background: color-mix(in oklab, var(--destructive) 7%, var(--background));
+}
+.delivery-banner.bounced .delivery-banner-icon,
+.delivery-banner.failed .delivery-banner-icon {
+  color: var(--destructive);
+}
+.delivery-banner.pending {
+  border-color: color-mix(in oklab, var(--warning) 40%, var(--border));
+  background: color-mix(in oklab, var(--warning) 10%, var(--background));
+}
+.delivery-banner.pending .delivery-banner-icon {
+  color: var(--warning);
+}
+.send-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.send-state-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.send-state.accepted {
+  color: var(--success);
+  background: color-mix(in oklab, var(--success) 12%, transparent);
+}
+.send-state.bounced,
+.send-state.failed {
+  color: var(--destructive);
+  background: color-mix(in oklab, var(--destructive) 11%, transparent);
+}
+.send-state.pending {
+  color: var(--warning);
+  background: color-mix(in oklab, var(--warning) 16%, transparent);
+}
+.send-state.unknown {
+  color: var(--muted-foreground);
+  background: var(--muted);
+}
+.sender-date {
+  align-self: flex-start;
+  padding-top: 3px;
+  font-size: 9px;
+  line-height: 1.8;
+  color: var(--muted-foreground);
+  text-align: right;
+  white-space: nowrap;
+}
+.sender-date span {
+  display: block;
+  color: var(--subtle);
+  font-size: 9px;
+}
+.message-body {
+  margin: 30px 0 0;
+  color: var(--foreground);
+  font-size: calc(12px * var(--mail-scale, 1));
+  line-height: 1.95;
+}
+.message-body p {
+  margin-bottom: 18px;
+}
+.message-body strong {
+  font-weight: 600;
+}
+.message-body ul {
+  margin: -2px 0 18px;
+  padding-left: 19px;
+}
+.message-body li {
+  padding-left: 3px;
+  margin-bottom: 5px;
+}
+.message-html {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+/* Senders commonly cap their whole template at 600 px, which leaves the white
+   card floating in the middle of a wide pane. Lift that cap for the message's
+   own tables; smaller elements (buttons, images) keep the sizes they chose. */
+.message-html table[style*="max-width:600px" i],
+.message-html table[style*="max-width: 600px" i],
+.message-html table[style*="width:600px" i],
+.message-html table[style*="width: 600px" i] {
+  max-width: none !important;
+  width: 100% !important;
+}
+.message-html p {
+  margin: 0 0 14px;
+}
+.message-html h1,
+.message-html h2,
+.message-html h3,
+.message-html h4,
+.message-html h5,
+.message-html h6 {
+  margin: 0 0 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.message-html ul,
+.message-html ol {
+  margin: 0 0 14px;
+  padding-left: 20px;
+}
+.message-html li {
+  margin-bottom: 4px;
+}
+.message-html blockquote {
+  margin: 0 0 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+}
+.message-html table {
+  max-width: 100%;
+  border-collapse: collapse;
+}
+.message-html td,
+.message-html th {
+  padding: 2px 4px;
+  vertical-align: top;
+}
+.message-html img {
+  max-width: 100%;
+  height: auto;
+}
+/* `!important` beats the sender's inline `color`/`text-decoration`, which is
+   what made links look like ordinary body text. */
+.message-html a.mf-text-link {
+  color: var(--link) !important;
+  text-decoration: underline !important;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.message-html a.mf-text-link:hover {
+  color: var(--link-hover) !important;
+}
+/* The small "opens externally" arrow, drawn from the link's own colour so it
+   stays legible on any background. Only web links get it; mailto and relative
+   links stay inert. */
+.message-html a.mf-text-link::after,
+.inline-link::after {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: 3px;
+  vertical-align: -3px;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M7%2017%2017%207'/%3E%3Cpath%20d='M8%207h9v9'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M7%2017%2017%207'/%3E%3Cpath%20d='M8%207h9v9'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  opacity: 0.9;
+}
+.unsubscribe-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 26px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sidebar);
+}
+.unsubscribe-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.unsubscribe-copy strong {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.unsubscribe-copy span {
+  font-size: 9px;
+  color: var(--muted-foreground);
+}
+.message-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+}
+.message-link {
+  font-size: calc(10px * var(--mail-scale, 1));
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--primary);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.message-link:hover {
+  background: var(--accent);
+  border-color: var(--brand-soft);
+}
+.inline-link {
+  font: inherit;
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  word-break: break-all;
+}
+.inline-link:hover {
+  color: var(--link-hover);
+}
+.link-confirm {
+  max-width: 460px;
+}
+.link-confirm-url {
+  max-height: 120px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+  color: var(--foreground);
+  font-size: 11px;
+  line-height: 1.6;
+  word-break: break-all;
+}
+.link-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.delivery-report {
+  max-width: 560px;
+}
+.delivery-status {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sidebar);
+}
+.delivery-status-icon {
+  display: inline-flex;
+  flex: none;
+  padding-top: 1px;
+  color: var(--muted-foreground);
+}
+.delivery-status > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.delivery-status strong {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.delivery-status span {
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.delivery-status.accepted {
+  border-color: color-mix(in oklab, var(--success) 34%, var(--border));
+  background: color-mix(in oklab, var(--success) 8%, var(--background));
+}
+.delivery-status.accepted .delivery-status-icon {
+  color: var(--success);
+}
+.delivery-status.bounced,
+.delivery-status.failed {
+  border-color: color-mix(in oklab, var(--destructive) 34%, var(--border));
+  background: color-mix(in oklab, var(--destructive) 7%, var(--background));
+}
+.delivery-status.bounced .delivery-status-icon,
+.delivery-status.failed .delivery-status-icon {
+  color: var(--destructive);
+}
+.delivery-status.pending {
+  border-color: color-mix(in oklab, var(--warning) 40%, var(--border));
+  background: color-mix(in oklab, var(--warning) 10%, var(--background));
+}
+.delivery-status.pending .delivery-status-icon {
+  color: var(--warning);
+}
+.delivery-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.delivery-facts > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.delivery-facts dt {
+  color: var(--muted-foreground);
+}
+.delivery-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.delivery-note {
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--muted-foreground);
+}
+.delivery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.signature {
+  margin-top: 25px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.signature strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+.signature span {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.signature-brand {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 11px;
+  color: var(--primary);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+}
+.signature-brand svg {
+  width: 18px;
+  height: 18px;
+}
+.attachments-section {
+  border-top: 1px solid var(--border);
+  margin-top: 26px;
+  padding-top: 21px;
+}
+.attachments-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 500;
+}
+.attachments-heading span {
+  color: var(--subtle);
+  font-size: 9px;
+  margin-left: 2px;
+  font-weight: 400;
+}
+.attachments-heading .download-all {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted-foreground);
+  height: 24px;
+  padding: 0;
+}
+.attachment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.attachment-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-width: 0;
+  transition: border-color 150ms;
+}
+.attachment-card:hover {
+  border-color: var(--brand-soft);
+}
+.file-symbol {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+  border-radius: 4px;
+  background: var(--avatar-rose);
+  color: var(--avatar-rose-ink);
+  flex-shrink: 0;
+  font-size: 8px;
+  font-weight: 600;
+}
+.file-symbol.figma {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.attachment-info {
+  min-width: 0;
+  flex: 1;
+}
+.attachment-info strong {
+  display: block;
+  font-size: 9px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachment-info span {
+  display: block;
+  font-size: 9px;
+  color: var(--subtle);
+  margin-top: 4px;
+}
+.attachment-card .icon-button {
+  height: 22px;
+  width: 20px;
+}
+.attachment-card .icon-button svg {
+  width: 13px;
+  height: 13px;
+}
+.reply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 28px;
+  margin-bottom: 15px;
+}
+.reply-actions > button {
+  font-size: 10px;
+  height: 33px;
+  padding: 0 13px;
+  gap: 7px;
+}
+.reply-actions > button svg {
+  width: 13px;
+  height: 13px;
+}
+.empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 35px;
+  color: var(--muted-foreground);
+}
+.empty-state-symbol {
+  position: relative;
+  margin-bottom: 22px;
+  color: var(--primary);
+  width: 72px;
+  height: 72px;
+  background: var(--accent);
+  border: 8px solid var(--sidebar);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.empty-state-symbol svg {
+  width: 27px;
+  height: 27px;
+  stroke-width: 1.3;
+}
+.empty-state h2 {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--foreground);
+}
+.empty-state p {
+  font-size: 11px;
+  margin-top: 9px;
+  line-height: 1.8;
+  max-width: 250px;
+}
+.empty-state .empty-brand {
+  margin-top: 25px;
+  font-size: 9px;
+  color: var(--subtle);
+}
+.mobile-menu,
+.mobile-back,
+.mobile-close {
+  display: none;
+}
+.notice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  max-height: 48vh;
+  overflow-y: auto;
+}
+.notice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  padding: 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.notice-row:hover {
+  background: var(--accent);
+}
+.notice-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.notice-copy strong {
+  font-size: 12px;
+}
+.notice-subject {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notice-time {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.notice-empty {
+  padding: 8px 4px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+/* The account switcher is a workspace-sized dialog: the card area gets the
+   leftover height and scrolls on its own, while the header and the footer
+   stay put. The view menu changes only how the same cards are laid out. */
+.accounts-switcher {
+  width: 80vw;
+  max-width: 1100px;
+  height: 65vh;
+  min-height: 380px;
+  max-height: 760px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 22px 24px 18px;
+}
+.accounts-switcher-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-right: 34px;
+}
+.accounts-switcher-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.accounts-view-trigger {
+  flex: none;
+  gap: 7px;
+}
+.account-switch-list {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-height: 0;
+  padding: 2px 4px 6px 2px;
+  overflow-y: auto;
+}
+.account-switch-list.details {
+  grid-template-columns: 1fr;
+}
+.account-switch-list.tiles {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+.account-switch-list.icons {
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+}
+.account-switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--background);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.account-switch:hover {
+  background: var(--accent);
+  border-color: color-mix(in oklab, var(--primary) 26%, var(--border));
+}
+.account-switch.current {
+  border-color: color-mix(in oklab, var(--primary) 34%, var(--border));
+  background: color-mix(in oklab, var(--primary) 7%, var(--background));
+}
+.account-switch-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--sidebar);
+}
+.account-switch-icon .provider-icon {
+  width: 20px;
+  height: 20px;
+}
+.account-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.account-switch-copy strong {
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-switch-copy span {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.account-switch-check {
+  flex: none;
+  margin-left: auto;
+  color: var(--primary);
+}
+/* Tiles: the icon sits above the address, like a folder card. */
+.account-switch-list.tiles .account-switch,
+.account-switch-list.icons .account-switch {
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 12px 14px;
+  text-align: center;
+}
+.account-switch-list.tiles .account-switch-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+.account-switch-list.tiles .account-switch-icon .provider-icon {
+  width: 28px;
+  height: 28px;
+}
+.account-switch-list.tiles .account-switch-copy,
+.account-switch-list.icons .account-switch-copy {
+  align-items: center;
+  width: 100%;
+}
+.account-switch-list.tiles .account-switch-check,
+.account-switch-list.icons .account-switch-check {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  margin-left: 0;
+}
+/* Large icons: the biggest mark, the address only. */
+.account-switch-list.icons .account-switch {
+  gap: 8px;
+  padding: 20px 10px 14px;
+}
+.account-switch-list.icons .account-switch-icon {
+  width: 66px;
+  height: 66px;
+  border-radius: 16px;
+}
+.account-switch-list.icons .account-switch-icon .provider-icon {
+  width: 40px;
+  height: 40px;
+}
+.account-switch-list.icons .account-switch-copy strong {
+  font-size: 11px;
+}
+.account-switch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 700px) {
+  .accounts-switcher {
+    width: calc(100vw - 32px);
+    height: 70vh;
+    min-height: 340px;
+    padding: 18px 16px 16px;
+  }
+  .account-switch-list.tiles {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  .account-switch-list.icons {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  }
+}
+.label-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.label-list-row {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+.label-list-row:hover,
+.label-list-row.active {
+  background: var(--accent);
+}
+.label-list-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.label-list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.label-list-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.compose-dialog {
+  padding: 0;
+  max-width: 680px;
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: var(--shadow-float);
+}
+/* The composer is a floating panel: drag the heading to move it, drag the
+   bottom-right corner to resize it. Geometry comes from inline custom
+   properties so React owns the position and the browser keeps the layout. */
+.compose-dialog.compose-floating {
+  left: var(--compose-x);
+  top: var(--compose-y);
+  width: var(--compose-width);
+  height: var(--compose-height);
+  max-width: none;
+  max-height: none;
+  translate: none;
+  transform: none;
+}
+/* Inside a panel with an explicit height the editor owns the leftover space,
+   so resizing taller grows the writing area instead of leaving a gap. */
+@media (min-width: 901px) {
+  .compose-dialog.compose-floating .compose-editor {
+    min-height: 0;
+    max-height: none;
+  }
+}
+.compose-heading {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.compose-dialog.compose-gesture,
+.compose-dialog.compose-gesture .compose-heading {
+  cursor: grabbing;
+}
+.compose-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.compose-resize::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--subtle);
+  border-bottom: 2px solid var(--subtle);
+  border-bottom-right-radius: 2px;
+  opacity: 0.65;
+}
+.compose-resize:hover::after {
+  opacity: 1;
+  border-color: var(--primary);
+}
+/* A blocking progress layer for the one slow action: the Gmail send request.
+   It covers the panel so the disabled controls cannot be mistaken for a stall. */
+.compose-sending {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--background) 78%, transparent);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: progress;
+}
+.compose-sending svg {
+  color: var(--primary);
+}
+.compose-heading {
+  height: 60px;
+  display: flex;
+  align-items: center;
+  padding: 0 25px;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+}
+.compose-heading h2 {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 650;
+}
+.compose-fields {
+  padding: 0 25px;
+}
+.compose-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 45px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.compose-field label {
+  color: var(--muted-foreground);
+  width: 43px;
+  flex-shrink: 0;
+}
+.compose-field input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  height: 42px;
+}
+.compose-field select {
+  max-width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: 12px;
+  color: var(--foreground);
+  padding-right: 10px;
+}
+.compose-field .icon-button {
+  width: auto;
+  font-size: 10px;
+  margin-left: auto;
+}
+.compose-editor {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 150px;
+  outline: none;
+  padding: 20px 25px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.9;
+  max-height: 40vh;
+  overflow-y: auto;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* Each paragraph takes its direction from its own first strong character,
+     so an Arabic line and an English line can share one message. */
+  unicode-bidi: plaintext;
+}
+.compose-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--subtle);
+  pointer-events: none;
+}
+.compose-editor a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.compose-editor ul,
+.compose-editor ol {
+  padding-left: 22px;
+  margin: 6px 0;
+}
+.compose-editor ul {
+  list-style: disc;
+}
+.compose-editor ol {
+  list-style: decimal;
+}
+.compose-editor blockquote {
+  border-left: 2px solid var(--border);
+  padding-left: 12px;
+  color: var(--muted-foreground);
+}
+.compose-format {
+  flex-wrap: wrap;
+}
+.compose-tool {
+  position: relative;
+  display: inline-flex;
+}
+.compose-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: var(--shadow-float);
+}
+.link-popover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.link-popover input {
+  width: 230px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--background);
+  font-size: 11px;
+  outline: none;
+}
+.emoji-popover {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  width: 268px;
+}
+.emoji-choice {
+  padding: 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.emoji-choice:hover {
+  background: var(--accent);
+}
+.attachment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 25px 4px;
+}
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 270px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+  font-size: 10px;
+}
+.attachment-chip strong {
+  max-width: 155px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.attachment-chip > span {
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.attachment-chip button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.attachment-chip button:hover {
+  color: var(--destructive);
+}
+.compose-error {
+  padding: 0 25px 12px;
+  font-size: 11px;
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+.format-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 19px;
+  border-top: 1px solid var(--border);
+}
+.format-toolbar .icon-button {
+  width: 29px;
+  height: 29px;
+}
+.compose-footer {
+  display: flex;
+  align-items: center;
+  padding: 15px 24px;
+  gap: 9px;
+  border-top: 1px solid var(--border);
+}
+.compose-footer-end {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+.compose-save {
+  height: 32px;
+  gap: 6px;
+  font-size: 11px;
+}
+.compose-status {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.compose-footer > .icon-button:last-child {
+  margin-left: auto;
+}
+.compose-send {
+  min-width: 100px;
+  font-size: 12px;
+}
+.preview-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--subtle);
+  font-size: 9px;
+  margin-left: 6px;
+}
+.screen-page {
+  width: 100%;
+  overflow-y: auto;
+  background: var(--background);
+}
+.page-heading {
+  padding: 33px 40px 28px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.page-heading h1 {
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 750;
+}
+.page-heading p {
+  color: var(--muted-foreground);
+  margin-top: 8px;
+  font-size: 12px;
+}
+.page-heading > button {
+  font-size: 11px;
+}
+.accounts-content {
+  max-width: 1050px;
+  padding: 30px 40px;
+}
+.subsection-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 20px;
+}
+.subsection-heading span {
+  font-size: 10px;
+  font-weight: 400;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: var(--muted-foreground);
+}
+.account-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.account-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 24px;
+  min-width: 0;
+}
+.account-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.account-provider-symbol {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.account-provider-symbol .provider-icon {
+  width: 26px;
+  height: 26px;
+}
+.connection-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9px;
+  color: var(--primary);
+  padding: 4px 7px;
+  background: var(--accent);
+  border-radius: 4px;
+}
+.connection-status.reconnect {
+  color: #b45309;
+  background: #fdf3e3;
+}
+.connection-status.reconnect .status-dot {
+  background: #b45309;
+}
+.sync-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #b42318;
+  background: #fdf1f0;
+  border: 1px solid #f3d3d0;
+  border-radius: 6px;
+}
+.sync-banner svg {
+  flex-shrink: 0;
+}
+.reconnect-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+}
+.reconnect-banner > svg {
+  flex-shrink: 0;
+}
+.reconnect-copy {
+  flex: 1;
+  min-width: 160px;
+}
+.reconnect-error {
+  display: block;
+  margin-top: 2px;
+  color: #b42318;
+}
+.reconnect-hint {
+  display: block;
+  margin-top: 2px;
+  opacity: 0.85;
+}
+.account-sync-error {
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #b42318;
+}
+.account-card h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 21px;
+  overflow-wrap: anywhere;
+}
+.account-card-subtitle {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  margin-top: 5px;
+}
+.account-card-details {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.account-card-actions {
+  margin-top: 23px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.account-card-actions > button:first-child {
+  flex: 1;
+  font-size: 10px;
+}
+.account-card.add-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  border-style: dashed;
+  min-height: 270px;
+  background: var(--sidebar);
+}
+.add-card-icon {
+  height: 40px;
+  width: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  background: var(--background);
+  border-radius: 8px;
+  color: var(--primary);
+  margin-bottom: 15px;
+}
+.add-card h3 {
+  margin: 0;
+  font-size: 12px;
+}
+.add-card p {
+  margin: 7px 0 17px;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.add-card button {
+  font-size: 10px;
+}
+.provider-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.provider-option {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 14px;
+  height: 58px;
+  padding: 12px 16px;
+  font-size: 12px;
+}
+.provider-option svg:last-child {
+  margin-left: auto;
+  color: var(--subtle);
+}
+.provider-dialog-copy {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.7;
+  margin-top: 3px;
+}
+.provider-waiting {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sidebar);
+}
+.provider-waiting svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--primary);
+}
+.provider-waiting strong {
+  display: block;
+  font-size: 12px;
+}
+.provider-waiting p {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.provider-waiting-hint {
+  color: var(--foreground) !important;
+}
+.provider-cancel {
+  margin-top: 10px;
+}
+.provider-error {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #b42318;
+}
+.provider-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.signin-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 8px;
+}
+.signin-provider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sidebar);
+  font-size: 12px;
+}
+.signin-provider strong {
+  font-weight: 600;
+}
+.signin-provider .icon-button {
+  width: auto;
+  height: 26px;
+  margin-left: auto;
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 10px;
+}
+.signin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.signin-field select,
+.signin-field input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.signin-field select:focus,
+.signin-field input:focus {
+  border-color: var(--primary);
+}
+.signin-browse {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.signin-browse > p {
+  flex: 1;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.signin-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: -4px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.signin-hint svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.settings-layout {
+  display: flex;
+  min-height: calc(100% - 116px);
+}
+.settings-nav {
+  width: 196px;
+  flex-shrink: 0;
+  padding: 28px 20px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.settings-nav button {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 11px;
+  font-weight: 400;
+  height: 37px;
+  gap: 10px;
+}
+.settings-nav button.active {
+  background: var(--accent);
+  color: var(--primary);
+  font-weight: 500;
+}
+.settings-nav button svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.6;
+}
+.settings-content {
+  padding: 32px 38px;
+  max-width: 850px;
+  flex: 1;
+  min-width: 0;
+}
+.settings-section {
+  margin-bottom: 32px;
+}
+.settings-section > h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.settings-section > p {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  margin-bottom: 23px;
+  line-height: 1.8;
+}
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 25px;
+  border-bottom: 1px solid var(--border);
+  padding: 19px 0;
+}
+.setting-row h3 {
+  font-size: 12px;
+  font-weight: 500;
+}
+.setting-row p {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  line-height: 1.7;
+  margin-top: 5px;
+}
+.setting-select {
+  font-size: 11px;
+  padding: 7px 25px 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--background);
+  min-width: 140px;
+  color: var(--foreground);
+}
+.settings-inline-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0 4px;
+}
+.settings-inline-action p {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  line-height: 1.7;
+}
+.backup-card {
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sidebar);
+}
+.backup-path {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--muted-foreground);
+}
+.backup-path svg {
+  flex-shrink: 0;
+}
+.backup-path code {
+  font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+  font-size: 11px;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backup-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.backup-stats dt {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.backup-stats dd {
+  margin-top: 5px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.backup-note {
+  margin-top: 12px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--muted-foreground);
+}
+.backup-report {
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--muted-foreground);
+}
+.backup-cap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.backup-progress {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 8%);
+}
+.backup-progress-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.backup-progress-copy strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+.backup-progress-target,
+.backup-progress-counts,
+.backup-progress-current {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backup-progress-current {
+  font-style: italic;
+}
+.backup-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 14px 0 6px;
+}
+.backup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.backup-field > span {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.backup-field-wide {
+  flex: 1 1 200px;
+}
+.backup-field-wide .setting-input {
+  width: 100%;
+}
+.backup-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  font-size: 11px;
+  color: var(--foreground);
+}
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--sidebar);
+}
+.rule-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.rule-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rule-copy span {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rule-error {
+  color: var(--destructive) !important;
+}
+.rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.rule-delete {
+  color: var(--destructive);
+}
+@media (max-width: 640px) {
+  .rule-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rule-actions {
+    justify-content: flex-end;
+  }
+}
+.setting-input {
+  width: 74px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 11px;
+}
+.setting-input:disabled {
+  opacity: 0.55;
+}
+@media (max-width: 640px) {
+  .backup-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 15px;
+  margin: 22px 0 10px;
+}
+.theme-option {
+  height: auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 11px;
+}
+.theme-preview {
+  height: 105px;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: flex;
+  overflow: hidden;
+  background: var(--background);
+  padding-top: 14px;
+  position: relative;
+}
+.theme-option.selected .theme-preview {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.theme-preview::before {
+  content: "";
+  width: 27%;
+  height: 100%;
+  background: var(--secondary);
+  border-right: 1px solid var(--border);
+}
+.theme-preview::after {
+  content: "";
+  width: 55%;
+  height: 48px;
+  margin: 12px 9px;
+  background: repeating-linear-gradient(to bottom, var(--border) 0 3px, transparent 3px 13px);
+}
+.theme-preview.dark-preview {
+  background: var(--foreground);
+  --border: oklch(0.4 0.01 165);
+  --secondary: oklch(0.31 0.01 165);
+}
+.theme-preview.system-preview {
+  background: linear-gradient(90deg, var(--background) 50%, var(--foreground) 50%);
+}
+.about-logo {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 22px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 750;
+}
+.settings-account-link {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+.settings-account-link > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.settings-account-link h3 {
+  font-size: 11px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.settings-account-link p {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  margin-top: 5px;
+}
+.app-dialog-overlay {
+  background: var(--overlay);
+  backdrop-filter: blur(3px);
+}
+.app-dialog {
+  box-shadow: var(--shadow-float);
+}
+.action-menu {
+  min-width: 180px;
+  padding: 5px;
+}
+.action-menu [role="menuitem"] {
+  font-size: 11px;
+  padding: 9px 10px;
+}
+.inline-reply {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  margin-top: 25px;
+  overflow: hidden;
+}
+.inline-reply-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--muted-foreground);
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.inline-reply textarea {
+  display: block;
+  resize: vertical;
+  min-height: 110px;
+  width: 100%;
+  background: var(--background);
+  padding: 15px;
+  outline: none;
+  border: 0;
+  font-size: 12px;
+}
+.inline-reply-footer {
+  padding: 10px 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.inline-reply-error {
+  padding: 0 15px 10px;
+  font-size: 11px;
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+.inline-reply-footer > button {
+  font-size: 11px;
+}
+.preview-mode-label {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted-foreground);
+  background: var(--secondary);
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 8px;
+  font-weight: 500;
+}
+
+@media (min-width: 1600px) {
+  .app-sidebar,
+  .brand {
+    width: 262px;
+  }
+  .email-list-panel {
+    width: 420px;
+  }
+  .reading-content {
+    padding: 40px 48px;
+  }
+  .email-subject-heading h2 {
+    font-size: calc(25px * var(--mail-scale, 1));
+    max-width: 580px;
+  }
+  .email-row {
+    min-height: 120px;
+    padding-top: 20px;
+  }
+  .message-body {
+    font-size: calc(13px * var(--mail-scale, 1));
+  }
+}
+@media (max-width: 1250px) {
+  .brand,
+  .app-sidebar {
+    width: 218px;
+  }
+  .app-sidebar {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .app-header {
+    gap: 20px;
+    padding-right: 20px;
+  }
+  .email-list-panel {
+    width: 345px;
+    min-width: 320px;
+  }
+  .reading-content {
+    padding: 28px 26px;
+  }
+  .email-subject-heading h2 {
+    font-size: calc(20px * var(--mail-scale, 1));
+  }
+  .header-actions {
+    gap: 9px;
+  }
+  .sender-address {
+    display: none;
+  }
+  .attachment-grid {
+    grid-template-columns: 1fr;
+  }
+  .attachment-card {
+    padding: 10px;
+  }
+  .page-heading {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  .accounts-content {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  .settings-nav {
+    width: 160px;
+    padding-left: 13px;
+    padding-right: 13px;
+  }
+  .settings-content {
+    padding-left: 25px;
+    padding-right: 25px;
+  }
+}
+@media (max-width: 1020px) {
+  .brand,
+  .app-sidebar {
+    width: 205px;
+  }
+  .brand {
+    padding-left: 20px;
+  }
+  .brand-name {
+    font-size: 21px;
+  }
+  .sidebar-item.account-item {
+    font-size: 10px;
+  }
+  .app-header {
+    gap: 13px;
+  }
+  .header-search {
+    width: 320px;
+  }
+  .reading-content {
+    padding: 25px 22px;
+  }
+  .reading-toolbar {
+    padding: 0 16px;
+  }
+  .reading-tools {
+    gap: 5px;
+  }
+  .email-list-panel {
+    width: 320px;
+    min-width: 300px;
+  }
+  .sender-date {
+    font-size: 8px;
+  }
+  .sender-date span {
+    font-size: 8px;
+  }
+  .sender-details {
+    gap: 9px;
+  }
+  .email-subject-heading h2 {
+    font-size: calc(18px * var(--mail-scale, 1));
+  }
+  .reading-position {
+    gap: 3px;
+  }
+  .reply-actions {
+    flex-wrap: wrap;
+  }
+  .account-cards {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 900px) {
+  .app-header {
+    height: 66px;
+    gap: 13px;
+    padding: 0 17px;
+  }
+  .brand {
+    width: auto;
+    padding: 0;
+    gap: 7px;
+  }
+  .brand-name {
+    font-size: 20px;
+  }
+  .brand-mark,
+  .brand-mark img {
+    width: 28px;
+    height: 28px;
+  }
+  .mobile-menu {
+    display: flex;
+  }
+  /* The header keeps its place above the drawer, so the drawer never hides
+     the search field or the compose button. */
+  .titlebar {
+    position: relative;
+    z-index: 47;
+  }
+  .app-header {
+    position: relative;
+    z-index: 46;
+    background: var(--background);
+  }
+  .app-sidebar {
+    position: fixed;
+    left: -270px;
+    top: 0;
+    bottom: 0;
+    z-index: 45;
+    width: 246px;
+    padding-top: calc(var(--chrome-height) + 66px + 12px);
+    transition: left 200ms ease;
+    box-shadow: var(--shadow-float);
+  }
+  .app-sidebar.open {
+    left: 0;
+  }
+  .sidebar-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    background: var(--overlay);
+  }
+  .mobile-close {
+    display: flex;
+    margin-left: auto;
+    margin-right: 8px;
+    margin-top: -10px;
+    margin-bottom: 10px;
+  }
+  .sidebar-item.account-item {
+    font-size: 11px;
+  }
+  .header-search {
+    margin-left: 15px;
+    max-width: none;
+    flex: 1;
+    width: auto;
+  }
+  .header-actions {
+    margin-left: 0;
+  }
+  .header-divider {
+    display: none;
+  }
+  .header-actions {
+    gap: 6px;
+  }
+  .header-actions > .notification-button {
+    display: none;
+  }
+  .email-list-panel {
+    width: 360px;
+  }
+  .reading-content {
+    padding: 28px;
+  }
+  .settings-nav {
+    width: 180px;
+  }
+}
+@media (max-width: 700px) {
+  .app-header {
+    gap: 10px;
+    height: 65px;
+    padding: 0 13px;
+  }
+  .app-sidebar {
+    padding-top: calc(var(--chrome-height) + 65px + 12px);
+  }
+  .brand-name {
+    font-size: 20px;
+  }
+  .header-search {
+    margin-left: auto;
+    width: 35px;
+    height: 35px;
+    padding: 0 8px;
+    flex: none;
+    border-color: transparent;
+    background: transparent;
+  }
+  .header-search:focus-within {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    z-index: 10;
+    background: var(--background);
+    border-color: var(--border);
+  }
+  .header-search input {
+    width: 0;
+  }
+  .header-search:focus-within input {
+    width: auto;
+  }
+  .search-key {
+    display: none;
+  }
+  .header-actions > .settings-shortcut {
+    display: none;
+  }
+  .compose-button {
+    min-width: 34px;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+  }
+  .compose-button span {
+    display: none;
+  }
+  .header-actions {
+    gap: 10px;
+  }
+  .profile-button .avatar {
+    width: 30px;
+    height: 30px;
+  }
+  .email-list-panel {
+    width: 100%;
+    min-width: 0;
+    border-right: 0;
+  }
+  .inbox-heading {
+    padding-left: 22px;
+    padding-right: 22px;
+    height: 90px;
+  }
+  .email-row {
+    min-height: 118px;
+    padding-top: 18px;
+  }
+  .email-row .avatar {
+    width: 38px;
+    height: 38px;
+  }
+  .sender-name {
+    font-size: 12px;
+  }
+  .email-row-subject {
+    font-size: 12px;
+  }
+  .email-row-preview {
+    font-size: 11px;
+  }
+  .email-time {
+    font-size: 10px;
+  }
+  .email-tag {
+    font-size: 9px;
+  }
+  .reading-panel {
+    display: none;
+  }
+  .mobile-reading .email-list-panel {
+    display: none;
+  }
+  .mobile-reading .reading-panel {
+    display: flex;
+    width: 100%;
+  }
+  /* Reading already fills the screen at this width, so only a full-screen view
+     that survived a resize keeps its exit control. */
+  .reading-panel:not(.fullscreen) .reading-expand,
+  .reading-panel:not(.fullscreen) .reading-close {
+    display: none;
+  }
+  .reading-panel.fullscreen {
+    display: flex;
+    width: 100%;
+  }
+  .mobile-back {
+    display: flex;
+  }
+  .reading-toolbar {
+    height: 54px;
+    padding: 0 13px;
+  }
+  .reading-tools {
+    gap: 5px;
+  }
+  .reading-content {
+    padding: 27px 22px;
+  }
+  .email-subject-heading h2 {
+    font-size: 21px;
+  }
+  .sender-details-name {
+    font-size: 12px;
+  }
+  .message-body {
+    font-size: 12px;
+    line-height: 1.95;
+  }
+  .attachment-grid {
+    grid-template-columns: 1fr;
+  }
+  .attachment-info strong {
+    font-size: 10px;
+  }
+  .sender-date {
+    font-size: 9px;
+  }
+  .sender-date span {
+    font-size: 9px;
+  }
+  .status-bar {
+    padding: 0 13px;
+    font-size: 8px;
+    height: 25px;
+  }
+  .status-bar > span:last-child {
+    display: none;
+  }
+  .page-heading {
+    padding: 27px 22px 23px;
+    flex-wrap: wrap;
+  }
+  .page-heading h1 {
+    font-size: 23px;
+  }
+  .page-heading p {
+    font-size: 11px;
+    line-height: 1.8;
+  }
+  .accounts-content {
+    padding: 25px 22px;
+  }
+  .account-cards {
+    gap: 15px;
+  }
+  .settings-layout {
+    flex-direction: column;
+  }
+  .settings-nav {
+    width: 100%;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    padding: 13px 18px;
+    border-bottom: 1px solid var(--border);
+    gap: 5px;
+  }
+  .settings-nav button {
+    width: auto;
+    flex-shrink: 0;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .settings-content {
+    padding: 28px 22px;
+  }
+  .setting-row {
+    gap: 15px;
+  }
+  .setting-select {
+    min-width: 110px;
+    max-width: 145px;
+    font-size: 10px;
+  }
+  .theme-options {
+    gap: 12px;
+  }
+  .theme-preview {
+    height: 80px;
+  }
+  .compose-dialog {
+    width: calc(100% - 24px);
+    max-height: calc(100dvh - 30px);
+  }
+  /* Below 901px the panel fills the screen again: dragging and resizing would
+     only fight the small viewport. */
+  .compose-dialog.compose-floating {
+    left: 50%;
+    top: 50%;
+    width: calc(100% - 24px);
+    height: auto;
+    max-width: none;
+    max-height: calc(100dvh - 30px);
+    translate: -50% -50%;
+  }
+  .compose-heading {
+    cursor: default;
+  }
+  .compose-resize {
+    display: none;
+  }
+  .compose-heading {
+    height: 54px;
+    padding: 0 20px;
+  }
+  .compose-fields {
+    padding: 0 20px;
+  }
+  .compose-editor {
+    min-height: 190px;
+    padding: 20px;
+  }
+  .compose-footer {
+    padding: 13px 20px;
+  }
+  .preview-info {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Sidebar sizing and collapse. Desktop only: below 900px the sidebar is a
+   drawer with its own width, opened from the header's menu button. */
+@media (min-width: 901px) {
+  .app-header {
+    position: relative;
+  }
+  .sidebar-toggle {
+    display: flex;
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .brand {
+    width: var(--sidebar-width, 246px);
+    padding-left: 54px;
+  }
+  .app-sidebar {
+    width: var(--sidebar-width, 246px);
+  }
+  /* Collapsed: a narrow icon rail, like a browser's side panel. The width
+     animates first, then the text fades in or out a beat later. */
+  .app-sidebar.collapsed {
+    width: 68px;
+    padding: 16px 9px 18px;
+  }
+  .app-sidebar.collapsed .section-heading,
+  .app-sidebar.collapsed .storage,
+  .app-sidebar.collapsed .labels-empty,
+  .app-sidebar.collapsed .label-edit {
+    display: none;
+  }
+  .app-sidebar.collapsed .sidebar-item {
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+  }
+  .app-sidebar.collapsed .sidebar-label {
+    flex: 0 0 auto;
+    max-width: 0;
+    opacity: 0;
+    transform: translateX(-6px);
+    transition-delay: 0ms;
+  }
+  .app-sidebar.collapsed .item-count,
+  .app-sidebar.collapsed .active-dot {
+    display: none;
+  }
+  .app-sidebar.collapsed .sidebar-rule {
+    margin: 4px 10px 14px;
+  }
+  .app-sidebar.collapsed .labels-section {
+    margin-top: 14px;
+  }
+  .app-frame.sidebar-hidden .brand {
+    width: auto;
+    padding-left: 54px;
+  }
+}
+@media (max-width: 900px) {
+  .sidebar-resizer {
+    display: none;
+  }
+}
+
+/* Font-size controls in Settings. */
+.scale-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.scale-stepper .scale-button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+.scale-stepper .scale-button svg {
+  width: 12px;
+  height: 12px;
+}
+.scale-value {
+  min-width: 46px;
+  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.scale-stepper .scale-reset {
+  font-size: 10px;
+  padding: 0 4px;
+  height: auto;
+  color: var(--muted-foreground);
+}
+
+/* Result of "Save email as text". */
+.save-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sidebar);
+  color: var(--muted-foreground);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.save-note.error {
+  color: var(--destructive);
+}
+.save-note .icon-button {
+  margin-left: auto;
+  width: 18px;
+  height: 18px;
+}
+.attachment-note {
+  margin-top: 12px;
+  margin-bottom: 0;
+  max-width: 510px;
+}
+
+/* Printing (or "Save as PDF") keeps only the open message. */
+@media print {
+  .titlebar,
+  .app-header,
+  .app-sidebar,
+  .sidebar-resizer,
+  .email-list-panel,
+  .status-bar,
+  .reading-toolbar,
+  .reply-actions,
+  .inline-reply,
+  .attachments-section,
+  .save-note,
+  .sidebar-shade {
+    display: none !important;
+  }
+  .app-frame,
+  .workspace,
+  .main-content,
+  .inbox-layout,
+  .reading-panel {
+    display: block !important;
+    height: auto !important;
+    width: auto !important;
+    overflow: visible !important;
+  }
+  .reading-panel.fullscreen {
+    position: static !important;
+    inset: auto !important;
+  }
+  .reading-content {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  .email-subject-heading .icon-button {
+    display: none !important;
+  }
+  .message-body,
+  .message-html {
+    max-width: none;
+    color: #000;
+  }
+  .message-html a.mf-text-link,
+  .inline-link {
+    color: #000 !important;
+    text-decoration: underline;
+  }
+  /* The external-link arrow is a screen affordance, not part of the message. */
+  .message-html a.mf-text-link::after,
+  .inline-link::after {
+    display: none;
+  }
+  body {
+    background: #fff;
+  }
+}

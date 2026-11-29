@@ -1,0 +1,230 @@
+use chrono::Utc;
+
+use crate::db::{Database, StoredAccount};
+use crate::error::AppError;
+use crate::oauth;
+use crate::providers::{self, MailProvider, PageRequest};
+use crate::session::Session;
+
+/// How long a cached snapshot stays fresh before another sync is allowed.
+const THROTTLE_SECONDS: i64 = 20;
+/// How many inbox messages one page holds.
+const PAGE_SIZE: u32 = 25;
+
+/// Refreshes one folder of one account and replaces its newest cached slice.
+///
+/// A revoked or expired refresh token flips the account into the
+/// "needs reconnect" state; any other failure is recorded so the interface can
+/// explain why the folder did not update.
+pub async fn sync_account(
+    database: &Database,
+    session: &Session,
+    account: &StoredAccount,
+    folder: &str,
+    force: bool,
+) -> Result<(), AppError> {
+    // A provider this build cannot read is skipped, so its cache is left alone
+    // instead of looking like an empty inbox.
+    let Some(provider) = providers::for_kind(&account.kind) else {
+        return Ok(());
+    };
+
+    // Two queries often arrive together (the shell and the inbox); only the
+    // first one talks to Google.
+    if !session.begin_sync(&account.id) {
+        return Ok(());
+    }
+
+    let result = sync_inner(database, session, provider, account, folder, force).await;
+    session.end_sync(&account.id);
+
+    if let Err(error) = &result {
+        if !matches!(error, AppError::ReconnectRequired) {
+            database.mark_sync_error(&account.id, Some(&error.to_string()))?;
+        }
+    }
+
+    result
+}
+
+async fn sync_inner(
+    database: &Database,
+    session: &Session,
+    provider: &dyn MailProvider,
+    account: &StoredAccount,
+    folder: &str,
+    force: bool,
+) -> Result<(), AppError> {
+    if !provider.folders().contains(&folder) {
+        return Ok(());
+    }
+
+    if !force {
+        if let Some(last) = database.last_sync(&account.id, folder)? {
+            if (Utc::now() - last).num_seconds() < THROTTLE_SECONDS {
+                return Ok(());
+            }
+        }
+    }
+
+    let token = access_token(database, session, account).await?;
+
+    let page = match provider
+        .fetch_folder(PageRequest {
+            http: &session.http,
+            access_token: &token,
+            folder,
+            limit: PAGE_SIZE,
+            cursor: None,
+            query: None,
+        })
+        .await
+    {
+        Ok(page) => page,
+        Err(AppError::ReconnectRequired) => {
+            session.forget(&account.id);
+            database.mark_needs_reconnect(&account.id, true)?;
+            return Err(AppError::ReconnectRequired);
+        }
+        Err(error) => return Err(error),
+    };
+
+    database.replace_folder(
+        &account.id,
+        folder,
+        &page.messages,
+        page.next_page_token.as_deref(),
+    )?;
+    database.mark_needs_reconnect(&account.id, false)?;
+    database.mark_sync_error(&account.id, None)?;
+
+    Ok(())
+}
+
+/// Loads the next older page of one account's inbox.
+///
+/// Returns `false` when Gmail has no further pages, which is how the interface
+/// knows to hide its "Load more" control.
+pub async fn load_more(
+    database: &Database,
+    session: &Session,
+    account: &StoredAccount,
+    folder: &str,
+) -> Result<bool, AppError> {
+    let Some(provider) = providers::for_kind(&account.kind) else {
+        return Ok(false);
+    };
+
+    if !provider.folders().contains(&folder) {
+        return Ok(false);
+    }
+
+    // A running refresh owns the account; the next click will pick it up.
+    if !session.begin_sync(&account.id) {
+        return Ok(false);
+    }
+
+    let result = load_more_inner(database, session, provider, account, folder).await;
+    session.end_sync(&account.id);
+
+    if let Err(error) = &result {
+        if !matches!(error, AppError::ReconnectRequired) {
+            database.mark_sync_error(&account.id, Some(&error.to_string()))?;
+        }
+    }
+
+    result
+}
+
+async fn load_more_inner(
+    database: &Database,
+    session: &Session,
+    provider: &dyn MailProvider,
+    account: &StoredAccount,
+    folder: &str,
+) -> Result<bool, AppError> {
+    let Some(cursor) = database.folder_cursor(&account.id, folder)? else {
+        return Ok(false);
+    };
+
+    let token = access_token(database, session, account).await?;
+
+    let page = match provider
+        .fetch_folder(PageRequest {
+            http: &session.http,
+            access_token: &token,
+            folder,
+            limit: PAGE_SIZE,
+            cursor: Some(&cursor),
+            query: None,
+        })
+        .await
+    {
+        Ok(page) => page,
+        Err(AppError::ReconnectRequired) => {
+            session.forget(&account.id);
+            database.mark_needs_reconnect(&account.id, true)?;
+            return Err(AppError::ReconnectRequired);
+        }
+        Err(error) => return Err(error),
+    };
+
+    database.append_folder(
+        &account.id,
+        folder,
+        &page.messages,
+        page.next_page_token.as_deref(),
+    )?;
+    database.mark_sync_error(&account.id, None)?;
+
+    Ok(true)
+}
+
+/// Returns a usable access token, refreshing it when the memory copy expired.
+pub(crate) async fn access_token(
+    database: &Database,
+    session: &Session,
+    account: &StoredAccount,
+) -> Result<String, AppError> {
+    match session.access_token(&account.id) {
+        Some(token) => Ok(token),
+        None => refresh_token(database, session, account).await,
+    }
+}
+
+async fn refresh_token(
+    database: &Database,
+    session: &Session,
+    account: &StoredAccount,
+) -> Result<String, AppError> {
+    let stored = oauth::load_refresh_token(&account.id);
+
+    let refresh_token = match stored {
+        Ok(token) => token,
+        Err(_) => {
+            database.mark_needs_reconnect(&account.id, true)?;
+            return Err(AppError::ReconnectRequired);
+        }
+    };
+
+    let tokens = if account.kind == "microsoft" {
+        // Microsoft has its own app registration and token endpoint.
+        let microsoft = oauth::microsoft_config()?;
+        oauth::microsoft_refresh(&session.http, &microsoft, &refresh_token).await
+    } else {
+        let google = oauth::client_config()?;
+        oauth::refresh(&session.http, &google, &refresh_token).await
+    };
+
+    let tokens = match tokens {
+        Ok(tokens) => tokens,
+        Err(AppError::ReconnectRequired) => {
+            database.mark_needs_reconnect(&account.id, true)?;
+            return Err(AppError::ReconnectRequired);
+        }
+        Err(error) => return Err(error),
+    };
+
+    session.store(&account.id, &tokens.access_token, tokens.expires_in);
+    Ok(tokens.access_token)
+}
