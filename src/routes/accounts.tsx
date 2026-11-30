@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   Check,
   ChevronRight,
+  Pin,
   Plus,
   RefreshCw,
   Settings2,
@@ -12,12 +13,17 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
 import { useAccounts, useRemoveAccount } from "@/hooks/use-mail-data";
 import { useReconnect } from "@/hooks/use-reconnect";
 import { accountTypeLabel, providerBrand } from "@/types/domain";
 import { ProviderIcon, IconButton } from "@/components/mail/mail-primitives";
 import { useMail } from "@/components/mail/mail-context";
+import { usePreferences } from "@/components/mail/preferences";
+import {
+  SIDEBAR_ACCOUNT_LIMIT,
+  pinnedAccounts,
+  toggleSidebarAccount,
+} from "@/components/mail/sidebar-accounts";
 
 export const Route = createFileRoute("/accounts")({
   head: () => ({
@@ -37,7 +43,7 @@ export const Route = createFileRoute("/accounts")({
 });
 
 function AccountsPage() {
-  const { setAddAccountOpen } = useMail();
+  const { setAddAccountOpen, account } = useMail();
   const accounts = useAccounts();
   const removeAccount = useRemoveAccount();
   const {
@@ -54,6 +60,9 @@ function AccountsPage() {
   const removing = accounts.find((a) => a.id === removeId);
   const error = reconnectError || removeError;
   const googlePending = accounts.filter((a) => a.needsReconnect && a.kind === "google").length;
+  const { sidebarAccountIds, setSidebarAccountIds } = usePreferences();
+  const canPinAccounts = accounts.length > SIDEBAR_ACCOUNT_LIMIT;
+  const sidebarIds = pinnedAccounts(accounts, sidebarAccountIds).map((a) => a.id);
 
   async function remove(accountId: string) {
     setRemoveError("");
@@ -112,6 +121,13 @@ function AccountsPage() {
         <h2 className="subsection-heading">
           Connected accounts<span>{accounts.length} accounts</span>
         </h2>
+        {canPinAccounts && (
+          <p className="accounts-pin-hint">
+            <Pin size={12} />
+            Pin up to {SIDEBAR_ACCOUNT_LIMIT} accounts to the sidebar. The rest stay one click away
+            in All accounts.
+          </p>
+        )}
         <div className="account-cards">
           {accounts.map((a) => (
             <article className="account-card" key={a.id}>
@@ -149,6 +165,28 @@ function AccountsPage() {
                   <Settings2 size={12} />
                   Manage account
                 </Button>
+                {canPinAccounts && (
+                  <IconButton
+                    className={`account-pin${sidebarIds.includes(a.id) ? " pinned" : ""}`}
+                    label={
+                      sidebarIds.includes(a.id)
+                        ? `Hide ${a.email} from the sidebar`
+                        : sidebarIds.length >= SIDEBAR_ACCOUNT_LIMIT
+                          ? a.id === account
+                            ? `${a.email} is open, so the sidebar shows it. Hide another account to pin it.`
+                            : `The sidebar holds ${SIDEBAR_ACCOUNT_LIMIT} accounts. Hide one first.`
+                          : `Show ${a.email} in the sidebar`
+                    }
+                    disabled={
+                      !sidebarIds.includes(a.id) && sidebarIds.length >= SIDEBAR_ACCOUNT_LIMIT
+                    }
+                    onClick={() =>
+                      setSidebarAccountIds(toggleSidebarAccount(accounts, sidebarAccountIds, a.id))
+                    }
+                  >
+                    <Pin size={12} />
+                  </IconButton>
+                )}
                 <IconButton label={`Remove ${a.email}`} onClick={() => setRemoveId(a.id)}>
                   <Trash2 />
                 </IconButton>
@@ -189,13 +227,6 @@ function AccountsPage() {
                   <p>{accountTypeLabel(selected.type)}</p>
                 </div>
                 <ProviderIcon provider={providerBrand(selected)} />
-              </div>
-              <div className="setting-row">
-                <div>
-                  <h3>Notifications</h3>
-                  <p>New messages for this account.</p>
-                </div>
-                <Switch defaultChecked aria-label="Account notifications" />
               </div>
               <div className="setting-row">
                 <div>

@@ -888,6 +888,36 @@ mod tests {
     }
 
     #[test]
+    fn sanitized_html_keeps_composer_formatting() {
+        // A draft is stored through this filter, so everything the composer's
+        // toolbar can produce must survive a save-and-reopen round trip.
+        let html = sanitize_html(
+            r##"<div><b>Bold</b> <i>italic</i> <u>under</u> <s>struck</s></div>
+               <font face="Georgia" size="5" color="#ff0000">Styled</font>
+               <ul><li>One</li></ul>
+               <blockquote>Quoted</blockquote>
+               <div align="center">Centred</div>"##,
+        );
+
+        for needle in [
+            "<b>",
+            "<i>",
+            "<u>",
+            "<s>",
+            "<font",
+            "face=\"Georgia\"",
+            "size=\"5\"",
+            "color=\"#ff0000\"",
+            "<ul>",
+            "<li>",
+            "<blockquote",
+            "align=\"center\"",
+        ] {
+            assert!(html.contains(needle), "composer formatting lost: {needle}");
+        }
+    }
+
+    #[test]
     fn splits_display_name_and_address() {
         assert_eq!(
             parse_from("Sara Ali <sara@example.com>"),

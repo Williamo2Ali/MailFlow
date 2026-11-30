@@ -675,7 +675,7 @@ pub async fn find_draft(
         .map(|draft| draft.id))
 }
 
-/// Reads a draft's recipients, for drafts created outside MailFlow.
+/// Reads a draft's recipients and content, for drafts created outside MailFlow.
 pub async fn draft_details(
     http: &reqwest::Client,
     access_token: &str,
@@ -685,6 +685,19 @@ pub async fn draft_details(
         return Ok(None);
     };
 
+    Ok(Some(draft_by_id(http, access_token, &draft_id).await?))
+}
+
+/// Reads one draft by its own id, without walking the draft list.
+///
+/// MailFlow keeps that id in `draft_meta`, so reopening a saved draft needs one
+/// request and still works when the mailbox holds more drafts than `find_draft`
+/// asks for.
+pub async fn draft_by_id(
+    http: &reqwest::Client,
+    access_token: &str,
+    draft_id: &str,
+) -> Result<DraftHeaders, AppError> {
     let detail: DraftFull = get_json(
         http,
         &format!("{API}/drafts/{draft_id}?format=full"),
@@ -692,18 +705,21 @@ pub async fn draft_details(
     )
     .await?;
 
-    let headers = detail
-        .message
-        .and_then(|message| message.payload)
-        .map(|payload| payload.headers)
-        .unwrap_or_default();
+    let message = detail.message;
+    let payload = message.as_ref().and_then(|message| message.payload.as_ref());
+    let headers = payload.map(|payload| payload.headers.as_slice()).unwrap_or(&[]);
+    // Same reader as received mail, so the composer reopens exactly the text
+    // and formatting a reading pane would show.
+    let (body, html) = payload.map(body_parts).unwrap_or_default();
 
-    Ok(Some(DraftHeaders {
-        draft_id,
-        to: header(&headers, "To").unwrap_or_default(),
-        cc: header(&headers, "Cc").unwrap_or_default(),
-        bcc: header(&headers, "Bcc").unwrap_or_default(),
-    }))
+    Ok(DraftHeaders {
+        draft_id: draft_id.to_string(),
+        to: header(headers, "To").unwrap_or_default(),
+        cc: header(headers, "Cc").unwrap_or_default(),
+        bcc: header(headers, "Bcc").unwrap_or_default(),
+        body,
+        body_html: sanitize_html(&html),
+    })
 }
 
 /// Builds an RFC 2822 message and base64url-encodes it for Gmail's `raw`.
@@ -1192,10 +1208,56 @@ fn decode_data(data: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_attachments, folder_filter, folder_of, Payload};
+    use super::{
+        collect_attachments, encode_message, folder_filter, folder_of, OutgoingMessage, Payload,
+    };
+
+    use base64::Engine;
 
     fn labels(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn a_draft_keeps_its_rich_text_twin() {
+        // Saving a draft must not flatten it: the composer's HTML has to reach
+        // the provider as a real text/html part, or reopening it loses every
+        // bold, list, and link.
+        let message = OutgoingMessage {
+            from_name: "Sara",
+            from_email: "sara@example.com",
+            to: "omar@example.com",
+            cc: "",
+            bcc: "",
+            subject: "Hello",
+            body: "Hello there",
+            html: Some("<div>Hello <b>there</b></div>"),
+            attachments: &[],
+        };
+
+        let raw = encode_message(&message);
+        let decoded = String::from_utf8(
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(raw)
+                .expect("base64url"),
+        )
+        .expect("utf8");
+
+        assert!(decoded.contains("multipart/alternative"));
+        let html_part = decoded
+            .split("text/html; charset=\"UTF-8\"")
+            .nth(1)
+            .expect("a text/html part");
+        let encoded = html_part.split("\r\n\r\n").nth(1).expect("part body");
+        let encoded = encoded.split("\r\n--").next().expect("part end");
+        let html = String::from_utf8(
+            base64::engine::general_purpose::STANDARD
+                .decode(encoded.replace("\r\n", ""))
+                .expect("base64"),
+        )
+        .expect("utf8");
+
+        assert!(html.contains("<b>there</b>"));
     }
 
     #[test]

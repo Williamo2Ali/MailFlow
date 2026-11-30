@@ -1,4 +1,11 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { useAccounts } from "@/hooks/use-mail-data";
 import type { AccountSelection, AttachmentInfo } from "@/types/domain";
 
@@ -9,7 +16,10 @@ export type ComposeDraft = {
   cc?: string;
   bcc?: string;
   subject?: string;
+  /** Plain-text body, converted to HTML when `html` is absent. */
   body?: string;
+  /** Sanitized rich text (a reopened draft), so formatting survives editing. */
+  html?: string;
   attachments?: AttachmentInfo[];
   /** Set when the composer reopens a draft that already exists in Gmail. */
   draftMessageId?: string;
@@ -31,6 +41,13 @@ type MailContextValue = {
   setSidebarOpen: (value: boolean) => void;
   addAccountOpen: boolean;
   setAddAccountOpen: (value: boolean) => void;
+  /**
+   * The message the reading pane shows. It lives here, not in `InboxView`, so
+   * the bell can open a message in its real folder (Inbox or Spam) by setting
+   * the id before navigating back to "/".
+   */
+  selectedMessageId: string | null;
+  setSelectedMessageId: Dispatch<SetStateAction<string | null>>;
 };
 const MailContext = createContext<MailContextValue | null>(null);
 
@@ -52,6 +69,7 @@ export function MailProvider({ children }: { children: ReactNode }) {
   const [composeDraft, setComposeDraft] = useState<ComposeDraft>({});
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [addAccountOpen, setAddAccountOpen] = useState(false);
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
 
   function openCompose(mode = "New message", draft: ComposeDraft = {}) {
     setComposeMode(mode);
@@ -77,6 +95,8 @@ export function MailProvider({ children }: { children: ReactNode }) {
         setSidebarOpen,
         addAccountOpen,
         setAddAccountOpen,
+        selectedMessageId,
+        setSelectedMessageId,
       }}
     >
       {children}

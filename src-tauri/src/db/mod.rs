@@ -6,7 +6,9 @@ use chrono::{DateTime, Duration, Local, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
-use crate::models::{Account, AttachmentMeta, Label, Mail, MailLink, SendReport, Unsubscribe};
+use crate::models::{
+    Account, AttachmentMeta, Label, Mail, MailLink, NotificationSettings, SendReport, Unsubscribe,
+};
 use crate::providers;
 use crate::providers::FetchedMessage;
 use crate::providers::RemoteLabel;
@@ -509,6 +511,109 @@ impl Database {
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             [key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Reads the notification choices, falling back to the defaults when a key
+    /// is missing or holds a value this build does not understand.
+    pub fn notification_settings(&self) -> Result<NotificationSettings, AppError> {
+        let scope = match self.setting("notify.scope")?.as_deref() {
+            Some("inbox") => "inbox",
+            Some("spam") => "spam",
+            _ => "inbox_spam",
+        };
+        Ok(NotificationSettings {
+            desktop: self.setting("notify.desktop")?.as_deref() != Some("0"),
+            preview: self.setting("notify.preview")?.as_deref() != Some("0"),
+            scope: scope.to_string(),
+            background: self.setting("notify.background")?.as_deref() != Some("0"),
+        })
+    }
+
+    /// Saves the notification choices. `scope` is checked here, not only in the
+    /// dialog, so no caller can store a value the toast path cannot interpret.
+    pub fn set_notification_settings(&self, settings: &NotificationSettings) -> Result<(), AppError> {
+        if !matches!(settings.scope.as_str(), "inbox_spam" | "inbox" | "spam") {
+            return Err(AppError::InvalidData(format!(
+                "Unknown notification scope: {}",
+                settings.scope
+            )));
+        }
+        self.set_setting("notify.desktop", if settings.desktop { "1" } else { "0" })?;
+        self.set_setting("notify.preview", if settings.preview { "1" } else { "0" })?;
+        self.set_setting("notify.scope", &settings.scope)?;
+        self.set_setting(
+            "notify.background",
+            if settings.background { "1" } else { "0" },
+        )?;
+        Ok(())
+    }
+
+    /// Which of these message ids have never been announced by a toast.
+    ///
+    /// SQLite caps the number of bound parameters per statement, so the ids are
+    /// checked in batches; the answer keeps the caller's order, which keeps a
+    /// toast's message order stable.
+    pub fn unnotified_messages(&self, ids: &[String]) -> Result<Vec<String>, AppError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connection = self.connection.lock()?;
+        let mut pending = Vec::new();
+
+        for batch in ids.chunks(500) {
+            let placeholders = (0..batch.len()).map(|_| "?").collect::<Vec<_>>().join(", ");
+            let sql = format!(
+                "SELECT message_id FROM notified_messages WHERE message_id IN ({placeholders})"
+            );
+            let mut statement = connection.prepare(&sql)?;
+            let known: HashSet<String> = statement
+                .query_map(rusqlite::params_from_iter(batch.iter()), |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            pending.extend(
+                batch
+                    .iter()
+                    .filter(|id| !known.contains(id.as_str()))
+                    .cloned(),
+            );
+        }
+
+        Ok(pending)
+    }
+
+    /// Records that a toast was (or would have been) shown for these ids.
+    ///
+    /// This always runs, even while notifications are off or during a folder's
+    /// first sync: announcing mail later that arrived while the setting was off
+    /// would be a burst nobody asked for.
+    pub fn mark_notified(&self, account_id: &str, ids: &[String]) -> Result<(), AppError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.connection.lock()?;
+        let transaction = connection.transaction()?;
+        let now = Local::now().to_rfc3339();
+        {
+            let mut statement = transaction.prepare(
+                "INSERT OR IGNORE INTO notified_messages (message_id, account_id, notified_at)
+                 VALUES (?1, ?2, ?3)",
+            )?;
+            for id in ids {
+                statement.execute(params![id, account_id, now])?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Drops announcement records older than `days`, so the table stays small.
+    pub fn prune_notified(&self, days: i64) -> Result<(), AppError> {
+        let connection = self.connection.lock()?;
+        connection.execute(
+            "DELETE FROM notified_messages
+             WHERE julianday(notified_at) < julianday('now', ?1)",
+            params![format!("-{days} days")],
         )?;
         Ok(())
     }
@@ -2368,5 +2473,145 @@ mod tests {
             .expect("read report")
             .expect("stored report");
         assert_eq!(report.status, "bounced");
+    }
+
+    #[test]
+    fn notification_settings_start_at_the_documented_defaults() {
+        let database = in_memory();
+        let settings = database.notification_settings().expect("read defaults");
+
+        assert_eq!(
+            settings,
+            NotificationSettings {
+                desktop: true,
+                preview: true,
+                scope: "inbox_spam".into(),
+                background: true,
+            }
+        );
+    }
+
+    #[test]
+    fn notification_settings_round_trip() {
+        let database = in_memory();
+        let saved = NotificationSettings {
+            desktop: false,
+            preview: false,
+            scope: "spam".into(),
+            background: false,
+        };
+        database
+            .set_notification_settings(&saved)
+            .expect("save settings");
+
+        assert_eq!(database.notification_settings().expect("read settings"), saved);
+    }
+
+    #[test]
+    fn notification_settings_reject_an_unknown_scope() {
+        let database = in_memory();
+        let invalid = NotificationSettings {
+            desktop: true,
+            preview: true,
+            scope: "everything".into(),
+            background: true,
+        };
+
+        let error = database
+            .set_notification_settings(&invalid)
+            .expect_err("scope must be rejected");
+        assert!(matches!(error, AppError::InvalidData(_)));
+        // A rejected write leaves the stored settings untouched.
+        assert_eq!(
+            database.notification_settings().expect("read settings").scope,
+            "inbox_spam"
+        );
+    }
+
+    #[test]
+    fn notification_settings_ignore_a_stored_value_they_do_not_know() {
+        let database = in_memory();
+        database
+            .set_setting("notify.scope", "everything")
+            .expect("store unknown scope");
+        database
+            .set_setting("notify.desktop", "yes")
+            .expect("store unknown switch");
+
+        let settings = database.notification_settings().expect("read settings");
+        assert_eq!(settings.scope, "inbox_spam");
+        assert!(settings.desktop, "anything but 0 means enabled");
+    }
+
+    #[test]
+    fn mark_notified_removes_the_ids_from_the_unnotified_list() {
+        let database = in_memory();
+        let ids = vec!["acc_gmail:m1".to_string(), "acc_gmail:m2".to_string()];
+
+        let pending = database.unnotified_messages(&ids).expect("read pending");
+        assert_eq!(&pending, &ids);
+
+        database
+            .mark_notified("acc_gmail", &ids)
+            .expect("mark notified");
+        assert!(database
+            .unnotified_messages(&ids)
+            .expect("read pending")
+            .is_empty());
+
+        // Only the new id is still pending.
+        let more = vec!["acc_gmail:m3".to_string()];
+        assert_eq!(
+            database.unnotified_messages(&more).expect("read pending"),
+            more
+        );
+    }
+
+    #[test]
+    fn mark_notified_is_idempotent() {
+        let database = in_memory();
+        let ids = vec!["acc_gmail:m1".to_string()];
+
+        database
+            .mark_notified("acc_gmail", &ids)
+            .expect("first mark");
+        database
+            .mark_notified("acc_gmail", &ids)
+            .expect("second mark");
+
+        let counted: i64 = database
+            .connection
+            .lock()
+            .expect("lock")
+            .query_row("SELECT COUNT(*) FROM notified_messages", [], |row| {
+                row.get(0)
+            })
+            .expect("count rows");
+        assert_eq!(counted, 1);
+    }
+
+    #[test]
+    fn prune_notified_only_drops_old_rows() {
+        let database = in_memory();
+        database
+            .mark_notified("acc_gmail", &["acc_gmail:new".to_string()])
+            .expect("mark new");
+        database
+            .connection
+            .lock()
+            .expect("lock")
+            .execute(
+                "INSERT INTO notified_messages (message_id, account_id, notified_at)
+                 VALUES ('acc_gmail:old', 'acc_gmail', datetime('now', '-120 days'))",
+                [],
+            )
+            .expect("insert an old row");
+
+        database.prune_notified(90).expect("prune");
+
+        let remaining = database
+            .unnotified_messages(&["acc_gmail:new".to_string(), "acc_gmail:old".to_string()])
+            .expect("read pending");
+        assert_eq!(remaining, vec!["acc_gmail:old".to_string()]);
     }
 }

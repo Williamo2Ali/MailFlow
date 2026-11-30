@@ -20,6 +20,8 @@ src-tauri/gen
 # Local OAuth client (never commit credentials)
 src-tauri/oauth-client.json
 src-tauri/microsoft-client.json
+# Large third-party binary; bundle.resources copies it at build time
+src-tauri/resources/pdfium.dll
 test/
 
 # Editor directories and files

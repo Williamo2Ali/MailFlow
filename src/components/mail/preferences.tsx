@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 import { isTauri } from "@/services";
 import { INBOX_TYPES, type InboxType } from "./inbox-types";
+import type { SenderKeyMode } from "./sender-groups";
 
 export const UI_SCALE_MIN = 0.85;
 export const UI_SCALE_MAX = 1.35;
@@ -20,6 +21,9 @@ const ACCOUNTS_VIEWS: AccountsView[] = ["details", "tiles", "icons"];
 export type ReadingLayout = "split" | "single";
 const READING_LAYOUTS: ReadingLayout[] = ["split", "single"];
 
+/** The two sender keys the Group menu offers. */
+const SENDER_KEY_MODES: SenderKeyMode[] = ["address", "site"];
+
 const KEYS = {
   uiScale: "mailflow.ui-scale",
   mailScale: "mailflow.mail-scale",
@@ -27,9 +31,12 @@ const KEYS = {
   sidebarCollapsed: "mailflow.sidebar-collapsed",
   inboxType: "mailflow.inbox-type",
   accountsView: "mailflow.accounts-view",
+  sidebarAccounts: "mailflow.sidebar-accounts",
   readingLayout: "mailflow.reading-layout",
   linkBrowser: "mailflow.link-browser",
   confirmLinkOpen: "mailflow.confirm-link-open",
+  groupBySender: "mailflow.group-by-sender",
+  groupMode: "mailflow.group-mode",
 };
 
 type PreferencesValue = {
@@ -50,6 +57,9 @@ type PreferencesValue = {
   /** The card layout inside the All accounts modal. */
   accountsView: AccountsView;
   setAccountsView: (value: AccountsView) => void;
+  /** The accounts the sidebar shows, by id; empty means the first ones. */
+  sidebarAccountIds: string[];
+  setSidebarAccountIds: (value: string[]) => void;
   /** Show the message beside the list, or replace the list like Gmail. */
   readingLayout: ReadingLayout;
   setReadingLayout: (value: ReadingLayout) => void;
@@ -59,6 +69,12 @@ type PreferencesValue = {
   /** Show the address and browser before a link opens. */
   confirmLinkOpen: boolean;
   setConfirmLinkOpen: (value: boolean) => void;
+  /** Collapse messages from one sender under one header in the list. */
+  groupBySender: boolean;
+  setGroupBySender: (value: boolean) => void;
+  /** Group by the full address, or by the site part of it. */
+  groupMode: SenderKeyMode;
+  setGroupMode: (value: SenderKeyMode) => void;
 };
 
 const PreferencesContext = createContext<PreferencesValue | null>(null);
@@ -121,6 +137,30 @@ function readReadingLayout(key: string, fallback: ReadingLayout): ReadingLayout 
   }
 }
 
+/** Reads a stored sender key mode, falling back when the value is unknown. */
+function readGroupMode(key: string, fallback: SenderKeyMode): SenderKeyMode {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return SENDER_KEY_MODES.includes(raw as SenderKeyMode) ? (raw as SenderKeyMode) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Reads a stored list of ids, ignoring anything that is not a string. */
+function readIds(key: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((value): value is string => typeof value === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function remember(key: string, value: string) {
   try {
     window.localStorage.setItem(key, value);
@@ -146,6 +186,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [accountsView, setAccountsView] = useState(() =>
     readAccountsView(KEYS.accountsView, "details"),
   );
+  const [sidebarAccountIds, setSidebarAccountIds] = useState(() => readIds(KEYS.sidebarAccounts));
   const [readingLayout, setReadingLayout] = useState(() =>
     readReadingLayout(KEYS.readingLayout, "split"),
   );
@@ -153,6 +194,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [confirmLinkOpen, setConfirmLinkOpen] = useState(() =>
     readBoolean(KEYS.confirmLinkOpen, false),
   );
+  // Off by default: the approved list stays exactly as it was until the person
+  // asks for sender groups.
+  const [groupBySender, setGroupBySender] = useState(() => readBoolean(KEYS.groupBySender, false));
+  const [groupMode, setGroupMode] = useState(() => readGroupMode(KEYS.groupMode, "address"));
 
   // The webview zoom factor is browser zoom: it scales text, spacing, and the
   // title bar together without breaking `100dvh` the way a CSS zoom would.
@@ -189,6 +234,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, [accountsView]);
 
   useEffect(() => {
+    remember(KEYS.sidebarAccounts, JSON.stringify(sidebarAccountIds));
+  }, [sidebarAccountIds]);
+
+  useEffect(() => {
     remember(KEYS.readingLayout, readingLayout);
   }, [readingLayout]);
 
@@ -199,6 +248,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     remember(KEYS.confirmLinkOpen, String(confirmLinkOpen));
   }, [confirmLinkOpen]);
+
+  useEffect(() => {
+    remember(KEYS.groupBySender, String(groupBySender));
+  }, [groupBySender]);
+
+  useEffect(() => {
+    remember(KEYS.groupMode, groupMode);
+  }, [groupMode]);
 
   const value = useMemo<PreferencesValue>(
     () => ({
@@ -218,12 +275,18 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setInboxType,
       accountsView,
       setAccountsView,
+      sidebarAccountIds,
+      setSidebarAccountIds,
       readingLayout,
       setReadingLayout,
       linkBrowser,
       setLinkBrowser,
       confirmLinkOpen,
       setConfirmLinkOpen,
+      groupBySender,
+      setGroupBySender,
+      groupMode,
+      setGroupMode,
     }),
     [
       uiScale,
@@ -232,9 +295,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       sidebarCollapsed,
       inboxType,
       accountsView,
+      sidebarAccountIds,
       readingLayout,
       linkBrowser,
       confirmLinkOpen,
+      groupBySender,
+      groupMode,
     ],
   );
 

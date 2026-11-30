@@ -65,6 +65,55 @@ export function fileLabel(file: Pick<AttachmentMeta, "mimeType">): string {
   return MIME_LABELS[file.mimeType] ?? file.mimeType.split("/").pop()?.toUpperCase() ?? "File";
 }
 
+/** Extensions the Rust previewer accepts, minus the blocked and unsupported kinds. */
+const PREVIEWABLE = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+  "svg",
+  "pdf",
+  "txt",
+  "log",
+  "json",
+  "xml",
+  "csv",
+  "tsv",
+  "eml",
+  "ini",
+  "yaml",
+  "yml",
+  "md",
+  "markdown",
+  "doc",
+  "docx",
+  "odt",
+  "rtf",
+  "xls",
+  "xlsx",
+  "xlsm",
+  "ods",
+  "ppt",
+  "pptx",
+  "odp",
+  "zip",
+  "rar",
+  "7z",
+  "tar",
+  "gz",
+  "tgz",
+  "bz2",
+  "xz",
+]);
+
+/** Whether the attachment card should offer a preview at all. */
+export function canPreview(name: string): boolean {
+  const extension = name.split(".").pop()?.toLowerCase() ?? "";
+  return PREVIEWABLE.has(extension);
+}
+
 export function formatReportTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();

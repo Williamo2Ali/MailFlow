@@ -3,7 +3,7 @@ use rusqlite::Connection;
 use crate::error::AppError;
 
 /// Schema version handled by this build. Stored in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE accounts (
@@ -204,6 +204,25 @@ CREATE INDEX idx_send_log_message ON send_log(message_id);
 CREATE INDEX idx_send_log_rfc ON send_log(rfc_message_id);
 "#;
 
+/// Which messages a toast was already shown for.
+///
+/// The table has no foreign key on purpose: `messages` is rewritten by
+/// `INSERT OR REPLACE` on every sync, and a cascade would forget the fact that
+/// a message was announced. Rows age out after 90 days instead.
+const SCHEMA_V12: &str = r#"
+CREATE TABLE notified_messages (
+  message_id  TEXT PRIMARY KEY,
+  account_id  TEXT NOT NULL,
+  notified_at TEXT NOT NULL
+);
+CREATE INDEX idx_notified_account ON notified_messages(account_id);
+
+-- Baseline: every message already cached counts as notified, so installing
+-- this version never fires a toast for old mail.
+INSERT OR IGNORE INTO notified_messages (message_id, account_id, notified_at)
+  SELECT id, account_id, datetime('now') FROM messages;
+"#;
+
 pub fn apply(connection: &mut Connection) -> Result<(), AppError> {
     let mut current: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
 
@@ -290,9 +309,106 @@ pub fn apply(connection: &mut Connection) -> Result<(), AppError> {
     if current < 11 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(SCHEMA_V11)?;
+        // The literal, not SCHEMA_VERSION: a later step must still run on a
+        // database that stops at this version.
+        transaction.pragma_update(None, "user_version", 11)?;
+        transaction.commit()?;
+        current = 11;
+    }
+
+    if current < 12 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(SCHEMA_V12)?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A database that stopped at schema v11, with two cached messages.
+    fn at_v11() -> Connection {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        for script in [
+            SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
+            SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
+        ] {
+            connection
+                .execute_batch(script)
+                .expect("apply an older schema step");
+        }
+        connection
+            .execute(
+                "INSERT INTO accounts (id, provider_kind, email, display_name, created_at)
+                 VALUES ('acc_test', 'google', 'someone@gmail.com', 'Someone', '2026-01-01T00:00:00Z')",
+                [],
+            )
+            .expect("insert account");
+        for id in ["acc_test:m1", "acc_test:m2"] {
+            connection
+                .execute(
+                    "INSERT INTO messages
+                       (id, account_id, sender_name, sender_addr, subject, preview, received_at)
+                     VALUES (?1, 'acc_test', 'Sara', 'sara@example.com', 'Hello', 'Preview',
+                             '2026-01-01T00:00:00Z')",
+                    [id],
+                )
+                .expect("insert message");
+        }
+        connection
+            .pragma_update(None, "user_version", 11)
+            .expect("mark the database as v11");
+        connection
+    }
+
+    fn user_version(connection: &Connection) -> i64 {
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("read user_version")
+    }
+
+    #[test]
+    fn upgrading_v11_to_v12_baselines_every_cached_message() {
+        let mut connection = at_v11();
+        apply(&mut connection).expect("upgrade to v12");
+
+        assert_eq!(user_version(&connection), 12);
+        let counted: i64 = connection
+            .query_row("SELECT COUNT(*) FROM notified_messages", [], |row| {
+                row.get(0)
+            })
+            .expect("count notified messages");
+        assert_eq!(counted, 2);
+
+        // A second run must not duplicate rows or fail.
+        apply(&mut connection).expect("re-apply");
+        let counted: i64 = connection
+            .query_row("SELECT COUNT(*) FROM notified_messages", [], |row| {
+                row.get(0)
+            })
+            .expect("count notified messages");
+        assert_eq!(counted, 2);
+    }
+
+    #[test]
+    fn the_v11_step_stops_at_eleven_not_at_the_current_version() {
+        let mut connection = at_v11();
+        // Only the v12 step should still run; if the v11 step wrote the current
+        // constant, a fresh install would skip it and the table would be missing.
+        apply(&mut connection).expect("upgrade to v12");
+
+        let table: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'table' AND name = 'notified_messages'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("look for the new table");
+        assert_eq!(table, 1);
+    }
 }

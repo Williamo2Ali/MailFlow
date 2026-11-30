@@ -6,6 +6,7 @@ import {
   Copy,
   DatabaseBackup,
   Download,
+  Eye,
   Flame,
   Loader2,
   Paperclip,
@@ -26,10 +27,13 @@ import {
   useArchivedMessages,
 } from "@/hooks/use-archive-browser";
 import { useAccounts, useOpenMessageLink } from "@/hooks/use-mail-data";
+import type { PreviewRequest } from "@/hooks/use-mail-data";
 import { useMail } from "@/components/mail/mail-context";
 import { Avatar, IconButton } from "@/components/mail/mail-primitives";
+import { AttachmentPreviewDialog } from "@/components/mail/attachment-preview";
 import { MessageBody } from "@/components/mail/message-body";
 import {
+  canPreview,
   fileBadge,
   fileLabel,
   folderTag,
@@ -88,6 +92,7 @@ function ArchiveView() {
   const navigate = useNavigate();
   const [mobileReading, setMobileReading] = useState(false);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
+  const [previewRequest, setPreviewRequest] = useState<PreviewRequest | null>(null);
 
   const detail = selected.data ?? null;
   const unavailable = status.data && !status.data.available;
@@ -412,6 +417,21 @@ function ArchiveView() {
                                 {stored ? fileLabel(file) : attachmentState(file.state)}
                               </span>
                             </div>
+                            {stored && canPreview(file.name) && (
+                              <IconButton
+                                label={`Preview ${file.name}`}
+                                onClick={() =>
+                                  setPreviewRequest({
+                                    source: "archive",
+                                    messageId: detail.message.id,
+                                    attachmentId: file.id,
+                                    name: file.name,
+                                  })
+                                }
+                              >
+                                <Eye />
+                              </IconButton>
+                            )}
                             <IconButton
                               label={
                                 stored ? `Save ${file.name}` : `${file.name} is not stored locally`
@@ -497,6 +517,7 @@ function ArchiveView() {
           </div>
         </DialogContent>
       </Dialog>
+      <AttachmentPreviewDialog request={previewRequest} onClose={() => setPreviewRequest(null)} />
     </div>
   );
 }

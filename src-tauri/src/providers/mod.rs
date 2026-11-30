@@ -61,12 +61,17 @@ pub struct DraftRef {
     pub message_id: String,
 }
 
-/// The recipients a draft carries, used to reopen it in the composer.
+/// The recipients and content a draft carries, used to reopen it in the composer.
+///
+/// `body_html` is sanitized exactly like a received message, because the
+/// composer puts it back into its editor and could otherwise execute markup.
 pub struct DraftHeaders {
     pub draft_id: String,
     pub to: String,
     pub cc: String,
     pub bcc: String,
+    pub body: String,
+    pub body_html: String,
 }
 
 /// What a provider returned after accepting a message.

@@ -13,9 +13,10 @@ use crate::error::AppError;
 use crate::models::{
     Account, ArchiveDeleteResult, ArchiveExport, ArchiveJobStarted, ArchiveMark, ArchiveOptions,
     ArchiveRule, ArchiveStatus, ArchiveVerify, ArchivedMessage, ArchivedMessageDetail,
-    AttachmentInfo, BrowserInfo, DraftDetails, DraftSaved, EmptyTrashResult, Label, Mail,
-    OutgoingMail, SendReport, UnsubscribeResult,
+    AttachmentInfo, AttachmentPreview, BrowserInfo, DraftDetails, DraftSaved, EmptyTrashResult,
+    Label, Mail, NotificationSettings, OutgoingMail, SendReport, UnsubscribeResult,
 };
+use crate::notify;
 use crate::oauth;
 use crate::providers::{self, mailbox};
 use crate::session::Session;
@@ -34,6 +35,7 @@ pub fn list_accounts(database: State<'_, Database>) -> Result<Vec<Account>, AppE
 /// rows are returned; every folder keeps its own cache and page cursor.
 #[tauri::command]
 pub async fn list_messages(
+    app: tauri::AppHandle,
     database: State<'_, Database>,
     session: State<'_, Session>,
     account_id: Option<String>,
@@ -53,8 +55,16 @@ pub async fn list_messages(
 
     if !accounts.is_empty() && providers::is_supported_folder(&folder) {
         for account in &accounts {
-            // One failing account must not hide the others.
-            let _ = sync::sync_account(&database, &session, account, &folder, force).await;
+            // One failing account must not hide the others, and a toast never
+            // fails the sync: `notify` swallows its own errors.
+            notify::sync_and_notify(&app, &database, &session, account, &folder, force).await;
+
+            // Spam only syncs when its folder is opened, so Inbox drags it
+            // along: both the bell and the toasts need its rows. Throttled per
+            // folder like every other refresh.
+            if folder == "inbox" {
+                notify::sync_and_notify(&app, &database, &session, account, "spam", force).await;
+            }
         }
     }
 
@@ -650,51 +660,102 @@ pub async fn save_draft(
 
 /// Returns what the composer needs to reopen a draft.
 ///
-/// Drafts saved by MailFlow are answered from the local mapping. A draft made
-/// in Gmail itself is looked up once and then cached the same way.
+/// The provider is asked for the content, because the editor must reopen with
+/// the draft's rich text rather than flattening it to plain text. MailFlow's
+/// stored draft id keeps that to one request. The local mapping answers only
+/// when the provider cannot: a draft still opens offline, with the cached row
+/// supplying the body.
 #[tauri::command]
 pub async fn draft_details(
     database: State<'_, Database>,
     session: State<'_, Session>,
     message_id: String,
 ) -> Result<DraftDetails, AppError> {
-    if let Some(meta) = database.draft_meta(&message_id)? {
-        return Ok(DraftDetails {
+    let local = database.draft_meta(&message_id)?;
+    let (account_id, provider_id) = split_id(&message_id)?;
+    let Some(account) = database.stored_account(&account_id)? else {
+        return Ok(local_details(local));
+    };
+    if account.needs_reconnect {
+        return Ok(local_details(local));
+    }
+    let Ok(token) = sync::access_token(&database, &session, &account).await else {
+        return Ok(local_details(local));
+    };
+
+    // A known draft id skips the draft-list search, so reopening still works
+    // when an account holds more drafts than that list page returns.
+    let remote = match local
+        .as_ref()
+        .map(|meta| meta.draft_id.as_str())
+        .filter(|draft_id| !draft_id.is_empty())
+    {
+        Some(draft_id) => {
+            mailbox::draft_by_id(&session.http, &token, &account.kind, draft_id)
+                .await
+                .map(Some)
+        }
+        None => mailbox::draft_details(&session.http, &token, &account.kind, &provider_id).await,
+    };
+
+    // A failed request falls back to the local mapping: reopening a draft must
+    // not depend on the network when MailFlow already knows the recipients.
+    let Ok(Some(headers)) = remote else {
+        return Ok(local_details(local));
+    };
+
+    let draft_id = if headers.draft_id.is_empty() {
+        local
+            .as_ref()
+            .map(|meta| meta.draft_id.clone())
+            .unwrap_or_default()
+    } else {
+        headers.draft_id
+    };
+    let pick = |remote: &str, local: &Option<String>| {
+        if !remote.trim().is_empty() {
+            remote.to_string()
+        } else {
+            local.clone().unwrap_or_default()
+        }
+    };
+    let to = pick(&headers.to, &local.as_ref().map(|meta| meta.to.clone()));
+    let cc = pick(&headers.cc, &local.as_ref().map(|meta| meta.cc.clone()));
+    let bcc = pick(&headers.bcc, &local.as_ref().map(|meta| meta.bcc.clone()));
+
+    if !draft_id.is_empty() {
+        database.save_draft_meta(&message_id, &draft_id, &to, &cc, &bcc)?;
+    }
+
+    Ok(DraftDetails {
+        draft_id,
+        to,
+        cc,
+        bcc,
+        body: headers.body,
+        body_html: headers.body_html,
+    })
+}
+
+/// The composer's answer when the provider cannot be asked.
+fn local_details(meta: Option<crate::db::DraftMeta>) -> DraftDetails {
+    match meta {
+        Some(meta) => DraftDetails {
             draft_id: meta.draft_id,
             to: meta.to,
             cc: meta.cc,
             bcc: meta.bcc,
-        });
-    }
-
-    let (account_id, provider_id) = split_id(&message_id)?;
-    let account = database
-        .stored_account(&account_id)?
-        .ok_or_else(|| AppError::InvalidData("That account is not connected.".into()))?;
-    let token = sync::access_token(&database, &session, &account).await?;
-
-    match mailbox::draft_details(&session.http, &token, &account.kind, &provider_id).await? {
-        Some(headers) => {
-            database.save_draft_meta(
-                &message_id,
-                &headers.draft_id,
-                &headers.to,
-                &headers.cc,
-                &headers.bcc,
-            )?;
-            Ok(DraftDetails {
-                draft_id: headers.draft_id,
-                to: headers.to,
-                cc: headers.cc,
-                bcc: headers.bcc,
-            })
-        }
-        None => Ok(DraftDetails {
+            body: String::new(),
+            body_html: String::new(),
+        },
+        None => DraftDetails {
             draft_id: String::new(),
             to: String::new(),
             cc: String::new(),
             bcc: String::new(),
-        }),
+            body: String::new(),
+            body_html: String::new(),
+        },
     }
 }
 
@@ -899,6 +960,64 @@ fn split_id(value: &str) -> Result<(String, String), AppError> {
         .ok_or_else(|| AppError::InvalidData("That identifier is malformed.".into()))
 }
 
+/// Fetches one cached attachment from its provider.
+///
+/// Returns the stored file name and the bytes. Shared by Save-As and Preview.
+async fn fetch_attachment_bytes(
+    database: &Database,
+    session: &Session,
+    message_id: &str,
+    attachment_id: &str,
+) -> Result<(String, Vec<u8>), AppError> {
+    let (account_id, provider_message) = split_id(message_id)?;
+
+    // Checking the stored row means the webview cannot ask the provider for an
+    // arbitrary id it made up.
+    let stored = database
+        .attachment(message_id, attachment_id)?
+        .ok_or_else(|| AppError::InvalidData("That attachment is no longer cached.".into()))?;
+    let account = database
+        .stored_account(&account_id)?
+        .ok_or_else(|| AppError::InvalidData("That account is not connected.".into()))?;
+    let token = sync::access_token(database, session, &account).await?;
+
+    let bytes = mailbox::download_attachment(
+        &session.http,
+        &token,
+        &account.kind,
+        &provider_message,
+        attachment_id,
+    )
+    .await?;
+
+    Ok((stored.filename, bytes))
+}
+
+/// Builds a preview on the blocking pool: parsing never holds the async runtime.
+async fn render_preview(
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<AttachmentPreview, AppError> {
+    tauri::async_runtime::spawn_blocking(move || crate::preview::render(&filename, &bytes))
+        .await
+        .map_err(|_| AppError::State("The preview stopped unexpectedly.".into()))?
+}
+
+/// Builds a preview of one attachment of a cached message.
+///
+/// Only sanitized HTML leaves Rust; the webview never sees the bytes or a path.
+#[tauri::command]
+pub async fn preview_attachment(
+    database: State<'_, Database>,
+    session: State<'_, Session>,
+    message_id: String,
+    attachment_id: String,
+) -> Result<AttachmentPreview, AppError> {
+    let (filename, bytes) =
+        fetch_attachment_bytes(&database, &session, &message_id, &attachment_id).await?;
+    render_preview(filename, bytes).await
+}
+
 /// Fetches one attachment and saves it where the person chooses.
 ///
 /// Only paths cross the boundary: the bytes are downloaded in Rust and written
@@ -911,29 +1030,11 @@ pub async fn download_attachment(
     message_id: String,
     attachment_id: String,
 ) -> Result<Option<String>, AppError> {
-    let (account_id, provider_message) = split_id(&message_id)?;
-
-    // Checking the stored row means the webview cannot ask the provider for an
-    // arbitrary id it made up.
-    let stored = database
-        .attachment(&message_id, &attachment_id)?
-        .ok_or_else(|| AppError::InvalidData("That attachment is no longer cached.".into()))?;
-    let account = database
-        .stored_account(&account_id)?
-        .ok_or_else(|| AppError::InvalidData("That account is not connected.".into()))?;
-    let token = sync::access_token(&database, &session, &account).await?;
-
-    let bytes = mailbox::download_attachment(
-        &session.http,
-        &token,
-        &account.kind,
-        &provider_message,
-        &attachment_id,
-    )
-    .await?;
+    let (stored_filename, bytes) =
+        fetch_attachment_bytes(&database, &session, &message_id, &attachment_id).await?;
 
     let directory = app.path().download_dir().ok();
-    let suggested = safe_file_name(&stored.filename);
+    let suggested = safe_file_name(&stored_filename);
     let chosen = tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = rfd::FileDialog::new()
             .set_title("Save attachment")
@@ -1770,6 +1871,28 @@ pub async fn archive_save_attachment(
     Ok(Some(path.display().to_string()))
 }
 
+/// Builds a preview of one saved attachment.
+///
+/// The bytes come from the archive folder, never from a provider, so this works
+/// with no network and no connected account.
+#[tauri::command]
+pub async fn archive_preview_attachment(
+    database: State<'_, Database>,
+    archive: State<'_, ArchiveState>,
+    message_id: String,
+    attachment_id: String,
+) -> Result<AttachmentPreview, AppError> {
+    let (account_id, provider_id) = split_id(&message_id)?;
+    let Some((filename, bytes)) =
+        archive.archived_attachment(&database, &account_id, &provider_id, &attachment_id)?
+    else {
+        return Err(AppError::InvalidData(
+            "That attachment is not stored in the local archive.".into(),
+        ));
+    };
+    render_preview(filename, bytes).await
+}
+
 /// Deletes one saved copy. The provider mailbox is never touched.
 #[tauri::command]
 pub fn archive_delete_message(
@@ -1896,4 +2019,36 @@ fn sender_pattern(value: &str) -> Result<String, AppError> {
     }
 
     Ok(pattern.to_string())
+}
+
+/// The notification choices saved in the working database.
+#[tauri::command]
+pub fn notification_settings(
+    database: State<'_, Database>,
+) -> Result<NotificationSettings, AppError> {
+    database.notification_settings()
+}
+
+/// Saves the notification choices; an unknown scope is refused in the database
+/// layer, so neither the dialog nor a future caller can store one.
+#[tauri::command]
+pub fn set_notification_settings(
+    database: State<'_, Database>,
+    settings: NotificationSettings,
+) -> Result<(), AppError> {
+    database.set_notification_settings(&settings)
+}
+
+/// Shows one desktop notification whatever the saved switches say, so the
+/// person can confirm Windows delivers them. Focus Assist can still hide it.
+#[tauri::command]
+pub fn test_notification(app: tauri::AppHandle) -> Result<(), AppError> {
+    use tauri_plugin_notification::NotificationExt;
+
+    app.notification()
+        .builder()
+        .title("MailFlow — test notification")
+        .body("Windows delivered this test. New mail will look like this.")
+        .show()
+        .map_err(|error| AppError::State(format!("The test notification failed: {error}")))
 }

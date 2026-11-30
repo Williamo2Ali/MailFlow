@@ -13,6 +13,7 @@ import type {
   ArchivedMessage,
   ArchivedMessageDetail,
   AttachmentInfo,
+  AttachmentPreview,
   BrowserInfo,
   DeleteResult,
   DraftDetails,
@@ -20,6 +21,7 @@ import type {
   Label,
   Mail,
   MessageAction,
+  NotificationSettings,
   OutgoingMail,
   ProviderKind,
   SendReport,
@@ -51,6 +53,8 @@ export interface MailService {
   saveMessageText(accountId: string, messageId: string): Promise<string>;
   /** Fetches one attachment and saves it where the person chooses. */
   downloadAttachment(messageId: string, attachmentId: string): Promise<string | null>;
+  /** Renders one attachment as sanitized HTML in Rust. */
+  previewAttachment(messageId: string, attachmentId: string): Promise<AttachmentPreview>;
   /** Opens a link from a message body in the chosen browser, or the system default. */
   openMessageLink(url: string, browserPath?: string): Promise<void>;
   /** Unsubscribes using the method the message advertised. */
@@ -143,6 +147,8 @@ export interface MailService {
   archiveGetMessage(messageId: string): Promise<ArchivedMessageDetail | null>;
   /** Saves one archived attachment with the native dialog. */
   archiveSaveAttachment(messageId: string, attachmentId: string): Promise<string | null>;
+  /** Same preview, from the local archive (works offline). */
+  archivePreviewAttachment(messageId: string, attachmentId: string): Promise<AttachmentPreview>;
   /** Deletes one saved copy; the provider mailbox is untouched. */
   archiveDeleteMessage(messageId: string): Promise<boolean>;
   /** Empties one account's saved copies, keeping its sender rules. */
@@ -151,4 +157,10 @@ export interface MailService {
   archiveDeleteBackup(): Promise<void>;
   /** Streams every archived message into one `.mbox`, or `null` when cancelled. */
   archiveExportMbox(path?: string): Promise<ArchiveExport | null>;
+  /** The saved Windows-notification choices. */
+  getNotificationSettings(): Promise<NotificationSettings>;
+  /** Saves the choices; Rust refuses an unknown scope. */
+  setNotificationSettings(settings: NotificationSettings): Promise<void>;
+  /** Shows one toast even when notifications are switched off. */
+  testNotification(): Promise<void>;
 }

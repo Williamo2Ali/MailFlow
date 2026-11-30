@@ -1,0 +1,3 @@
+# MailFlow
+
+MailFlow is a native Windows desktop email client built with Tauri 2 (Rust backend) and React 19 + TypeScript. It connects to Gmail and Microsoft Outlook accounts through OAuth 2.0 with PKCE, syncs mail to a local encrypted SQLite database, and lets users read, search, star, archive, trash, and send emails entirely offline-capable. Features include split and single reading panes, sender grouping, priority inbox, unread badges, desktop notifications, rich-text composing with attachments, draft management, send reports, and a local archive with export. All credentials stay in native credential storage—never in the frontend or source code.

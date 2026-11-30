@@ -14,12 +14,14 @@ import type {
   ArchivedMessage,
   ArchivedMessageDetail,
   AttachmentInfo,
+  AttachmentPreview,
   BrowserInfo,
   DraftDetails,
   DraftSaved,
   Label,
   Mail,
   MessageAction,
+  NotificationSettings,
   OutgoingMail,
   SendReport,
   UnsubscribeResult,
@@ -60,6 +62,19 @@ let labels = deriveLabels();
 let reports: SendReport[] = [];
 
 /**
+ * The browser has no native preview, so it returns one fixed, safe document.
+ * This keeps the button and dialog usable in `npm run dev` without pretending
+ * that the file was parsed.
+ */
+function samplePreview(): AttachmentPreview {
+  return {
+    kind: "text",
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><style>body{font-family:"Segoe UI",Tahoma,sans-serif;margin:16px;line-height:1.6;color:#1f2937}</style></head><body><p><b>Preview sample</b></p><p>Attachments are rendered in the desktop app. This placeholder keeps the browser preview usable.</p></body></html>`,
+    note: "The browser preview shows a sample. Open the desktop app for the real file.",
+  };
+}
+
+/**
  * A preview archive.
  *
  * The browser has no file system, so this object is the whole backup: it shows
@@ -82,6 +97,14 @@ let archive: ArchiveStatus = {
 let archiveRules: ArchiveRule[] = [];
 let archiveMarks: ArchiveMark[] = [];
 let archiveJobCount = 0;
+
+/** The browser preview keeps the notification choices for the session only. */
+let notificationSettings: NotificationSettings = {
+  desktop: true,
+  preview: true,
+  scope: "inbox_spam",
+  background: true,
+};
 
 function startPreviewJob(kind: ArchiveJobKind): ArchiveJobStarted {
   archiveJobCount += 1;
@@ -240,6 +263,10 @@ export const mockMailService: MailService = {
     throw new Error("Downloading attachments works in the desktop app.");
   },
 
+  async previewAttachment(): Promise<AttachmentPreview> {
+    return samplePreview();
+  },
+
   async openMessageLink(url: string) {
     // The browser preview has no native browser picker; a new tab is enough.
     window.open(url, "_blank", "noopener,noreferrer");
@@ -394,6 +421,8 @@ export const mockMailService: MailService = {
       to: message.to,
       cc: message.cc,
       bcc: message.bcc,
+      body: message.body,
+      ...(message.html ? { bodyHtml: message.html } : {}),
     });
 
     const existing = store.find((item) => item.id === messageId);
@@ -405,6 +434,7 @@ export const mockMailService: MailService = {
               subject: message.subject.trim() || "(no subject)",
               preview: draftPreview(message.body),
               body: message.body,
+              ...(message.html ? { bodyHtml: message.html } : {}),
               attachment: (message.attachments?.length ?? 0) > 0,
             }
           : item,
@@ -427,6 +457,7 @@ export const mockMailService: MailService = {
           labelIds: [],
           folder: "drafts",
           body: message.body,
+          ...(message.html ? { bodyHtml: message.html } : {}),
         },
         ...store,
       ];
@@ -673,6 +704,10 @@ export const mockMailService: MailService = {
     throw new Error("Saving an archived attachment works in the desktop app.");
   },
 
+  async archivePreviewAttachment(): Promise<AttachmentPreview> {
+    return samplePreview();
+  },
+
   async archiveDeleteMessage(messageId: string): Promise<boolean> {
     const before = archiveMarks.length;
     archiveMarks = archiveMarks.filter((mark) => mark.messageId !== messageId);
@@ -713,5 +748,17 @@ export const mockMailService: MailService = {
 
   async archiveExportMbox(): Promise<ArchiveExport | null> {
     throw new Error("Exporting a mailbox works in the desktop app.");
+  },
+
+  async getNotificationSettings(): Promise<NotificationSettings> {
+    return { ...notificationSettings };
+  },
+
+  async setNotificationSettings(settings: NotificationSettings): Promise<void> {
+    notificationSettings = { ...settings };
+  },
+
+  async testNotification(): Promise<void> {
+    // A browser has no Windows toast; the preview simply accepts the request.
   },
 };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -17,9 +17,12 @@ import {
   Download,
   Ellipsis,
   ExternalLink,
+  Eye,
   FileDown,
   Flame,
   Forward,
+  Globe,
+  GripVertical,
   Inbox as InboxIcon,
   Loader2,
   Mail,
@@ -38,6 +41,7 @@ import {
   Star,
   Tag,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -69,6 +73,7 @@ import {
   useUnsubscribe,
 } from "@/hooks/use-mail-data";
 import { useReconnect } from "@/hooks/use-reconnect";
+import type { PreviewRequest } from "@/hooks/use-mail-data";
 import {
   markSet,
   useArchiveActions,
@@ -87,12 +92,37 @@ import type {
 } from "@/types/domain";
 import { useMail } from "./mail-context";
 import { Avatar, FigmaIcon, IconButton } from "./mail-primitives";
-import { fileBadge, fileLabel, folderTag, formatReportTime, formatSize } from "./attachment-utils";
+import {
+  fileBadge,
+  fileLabel,
+  folderTag,
+  formatReportTime,
+  formatSize,
+  canPreview,
+} from "./attachment-utils";
+import { AttachmentPreviewDialog } from "./attachment-preview";
 import { INBOX_TYPES } from "./inbox-types";
 import { MessageBody } from "./message-body";
 import { usePreferences } from "./preferences";
 import { RowActions } from "./row-actions.tsx";
 import { rowActionsFor, type RowActionId } from "./row-actions";
+import {
+  anchorOf,
+  groupBySender,
+  groupKeyByMessageId,
+  shownMessages,
+  MIN_GROUP_SIZE,
+  type ListEntry,
+} from "./sender-groups";
+import { SenderGroupHeader, type SenderGroupAction } from "./sender-group.tsx";
+import {
+  applyGroupOrder,
+  groupKeysOf,
+  moveGroupKey,
+  readGroupOrder,
+  writeGroupOrder,
+  type GroupOrder,
+} from "./sender-group-order";
 
 const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
@@ -104,6 +134,12 @@ const SORT_OPTIONS = [
 ];
 
 const FILTER_OPTIONS = ["All messages", "Unread", "Important", "Starred", "Has attachments"];
+
+/** The two keys the Group menu offers, matching `SenderKeyMode`. */
+const GROUP_MODES = [
+  { value: "address", label: "By address" },
+  { value: "site", label: "By site" },
+] as const;
 
 /**
  * Stable partition: matching rows first, both halves keeping their order.
@@ -123,8 +159,25 @@ function leadWith(items: MailMessage[], matches: (message: MailMessage) => boole
 }
 
 export function InboxView() {
-  const { search, setSearch, folder, setFolder, account, openCompose } = useMail();
-  const { inboxType, setInboxType, readingLayout } = usePreferences();
+  const {
+    search,
+    setSearch,
+    folder,
+    setFolder,
+    account,
+    openCompose,
+    selectedMessageId: selectedId,
+    setSelectedMessageId: setSelectedId,
+  } = useMail();
+  const {
+    inboxType,
+    setInboxType,
+    readingLayout,
+    groupBySender: groupBySenderPref,
+    setGroupBySender,
+    groupMode,
+    setGroupMode,
+  } = usePreferences();
   const singlePane = readingLayout === "single";
   const folderKey = folder.toLowerCase();
   const labelFilter = folder.startsWith("label:") ? folder.slice("label:".length) : null;
@@ -166,7 +219,6 @@ export function InboxView() {
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const deleteForever = useDeleteMessagesForever();
   const emptyTrash = useEmptyTrash();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState("All mail");
   const [filter, setFilter] = useState("All messages");
   const [sort, setSort] = useState("newest");
@@ -175,6 +227,22 @@ export function InboxView() {
   // selection mode on, so hovering a message never shifts its layout.
   const [selectionMode, setSelectionMode] = useState(false);
   const [mobileReading, setMobileReading] = useState(false);
+  // Which sender groups are expanded. Keys are `scope|sender`, so the same
+  // sender is independent in every account, folder, and priority section.
+  // The state is in memory only; a launch starts with every group collapsed.
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
+  // A custom group order is a view preference: it persists per scope but never
+  // leaves the frontend. `draggedGroup` and `dropGroup` drive the drag styling.
+  const [groupOrder, setGroupOrder] = useState<GroupOrder>(() => readGroupOrder());
+  const [draggedGroup, setDraggedGroup] = useState<{ scopeKey: string; key: string } | null>(null);
+  // The ref mirrors the state for the drag handlers, which can fire before the
+  // render that would expose the new state.
+  const draggedGroupRef = useRef<{ scopeKey: string; key: string } | null>(null);
+  const [dropGroup, setDropGroup] = useState<{
+    scopeKey: string;
+    key: string;
+    after: boolean;
+  } | null>(null);
   // Kept above ReadingPane so moving to the next message keeps the overlay up.
   const [readingFullscreen, setReadingFullscreen] = useState(false);
   const toggleReadingFullscreen = useCallback(() => setReadingFullscreen((open) => !open), []);
@@ -184,7 +252,7 @@ export function InboxView() {
     setSelectedId(null);
     setMobileReading(false);
     setReadingFullscreen(false);
-  }, []);
+  }, [setSelectedId]);
 
   // In the Gmail-style one-column view, Escape returns to the list. A full-screen
   // message still consumes Escape first, and an open dialog or menu keeps it.
@@ -227,9 +295,15 @@ export function InboxView() {
   const checkedAllImportant =
     checkedIds.length > 0 &&
     messages.filter((m) => checkedIds.includes(m.id)).every((m) => m.important);
-  const matching = inFolder.filter((m) => {
-    if (tab === "Unread" && !m.unread) return false;
-    if (filter === "Unread" && !m.unread) return false;
+  // One predicate for the tab, filter, and search, so the counts and the rows
+  // always agree. `keepOpen` lets the open message stay in the list after it is
+  // marked read, so opening an unread message never makes the reading pane
+  // vanish from under the person; the counts pass false and follow the tab
+  // exactly.
+  const inView = (m: MailMessage, keepOpen: boolean) => {
+    const open = keepOpen && m.id === selectedId;
+    if (tab === "Unread" && !m.unread && !open) return false;
+    if (filter === "Unread" && !m.unread && !open) return false;
     if (filter === "Has attachments" && !m.attachment) return false;
     if (filter === "Starred" && !m.starred) return false;
     if (filter === "Important" && !m.important) return false;
@@ -237,7 +311,9 @@ export function InboxView() {
       !search ||
       `${m.sender} ${m.subject} ${m.preview}`.toLowerCase().includes(search.toLowerCase())
     );
-  });
+  };
+  const matching = inFolder.filter((m) => inView(m, true));
+  const viewCount = inFolder.filter((m) => inView(m, false)).length;
 
   // The list arrives newest first, so a stable sort keeps that order as the base.
   let visible = [...matching];
@@ -290,6 +366,98 @@ export function InboxView() {
       : null;
 
   const selected = visible.find((m) => m.id === selectedId);
+
+  // Sender grouping. It is a view over the same rows: the sort and the inbox
+  // type decide the order first, then a run of two or more messages from one
+  // sender becomes one collapsed entry. Search always flattens the list, and
+  // Sent/Drafts have the account owner as the sender, so grouping says nothing
+  // useful there. `groupMode` chooses the full address or the site.
+  const groupingAvailable = folderKey !== "sent" && folderKey !== "drafts";
+  const groupingOn = groupBySenderPref && !search && groupingAvailable;
+  const groupScope = `${account}|${folderKey}`;
+  const listEntries =
+    groupingOn && !prioritySections
+      ? applyGroupOrder(groupBySender(visible, MIN_GROUP_SIZE, groupMode), groupOrder[groupScope])
+      : null;
+  const sectionGroups =
+    groupingOn && prioritySections
+      ? prioritySections.map((section) => {
+          const scopeKey = `${groupScope}|${section.title}`;
+          return {
+            section,
+            scopeKey,
+            entries: applyGroupOrder(
+              groupBySender(section.messages, MIN_GROUP_SIZE, groupMode),
+              groupOrder[scopeKey],
+            ),
+          };
+        })
+      : null;
+  const groupIsOpen = (scopeKey: string, key: string) => openGroups.has(`${scopeKey}|${key}`);
+  // Navigation walks only what is on screen, so a collapsed group is one step,
+  // never twenty hidden messages.
+  const navigable = groupingOn
+    ? sectionGroups
+      ? sectionGroups.flatMap((item) =>
+          shownMessages(item.entries, (key) => groupIsOpen(item.scopeKey, key)),
+        )
+      : listEntries
+        ? shownMessages(listEntries, (key) => groupIsOpen(groupScope, key))
+        : visible
+    : visible;
+
+  const groupKeyById = new Map<string, string>();
+  for (const [id, key] of groupKeyByMessageId(listEntries ?? [])) {
+    groupKeyById.set(id, `${groupScope}|${key}`);
+  }
+  for (const item of sectionGroups ?? []) {
+    for (const [id, key] of groupKeyByMessageId(item.entries)) {
+      groupKeyById.set(id, `${item.scopeKey}|${key}`);
+    }
+  }
+  // The map is rebuilt every render; the ref lets the selection effect read the
+  // newest one without re-running when nothing about the selection changed.
+  const groupKeyByIdRef = useRef(groupKeyById);
+  groupKeyByIdRef.current = groupKeyById;
+  const lastOpenedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId) {
+      lastOpenedFor.current = null;
+      return;
+    }
+    // The marker carries the grouping state too: switching grouping on while a
+    // message is open reveals its group, but collapsing that group afterwards
+    // stays collapsed because the marker does not change.
+    const marker = `${selectedId}|${groupingOn}`;
+    if (lastOpenedFor.current === marker) return;
+    lastOpenedFor.current = marker;
+    const key = groupKeyByIdRef.current.get(selectedId);
+    // Opening a message (from the bell, a search, or next/previous) reveals its
+    // group once; the person can collapse it again afterwards.
+    if (!key) return;
+    setOpenGroups((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
+  }, [selectedId, groupingOn]);
+  // Opening a message reads it, as in Gmail: the unread dot, the tab count, and
+  // the Unread view all change at once through the optimistic cache update, and
+  // the provider is told in the background. The ref keeps a manual "mark as
+  // unread" on the open message from being undone by the next render.
+  const markedRead = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId) {
+      markedRead.current = null;
+      return;
+    }
+    if (markedRead.current === selectedId) return;
+    const open = messages.find((m) => m.id === selectedId);
+    // Wait for the row itself; a message opened from a notification may be
+    // selected a render before its cached row is available.
+    if (!open) return;
+    markedRead.current = selectedId;
+    if (!open.unread) return;
+    // A read change needs no unarchived warning or selection clearing, so it
+    // talks to the mutation directly instead of going through `applyAction`.
+    messageAction.mutate({ messageIds: [open.id], action: "read" });
+  }, [selectedId, messages, messageAction]);
   // Archiving, trashing, or a folder change can remove the open message while
   // the overlay is up; a later message must not reopen in full screen by surprise.
   useEffect(() => {
@@ -513,6 +681,31 @@ export function InboxView() {
     if (next.length === 0) setSelectionMode(false);
   }
 
+  /** Selects every member of one sender group, or clears them if all are on. */
+  function toggleGroupChecked(ids: string[]) {
+    const all = ids.length > 0 && ids.every((id) => checkedIds.includes(id));
+    const next = all
+      ? checkedIds.filter((id) => !ids.includes(id))
+      : Array.from(new Set([...checkedIds, ...ids]));
+    setCheckedIds(next);
+    if (next.length === 0) setSelectionMode(false);
+  }
+
+  /**
+   * Runs one whole-group action through the same paths as the bulk toolbar, so
+   * the unarchived warning and the Trash confirmation still apply. Members that
+   * leave the list drop out of the selection.
+   */
+  function runGroupAction(ids: string[], action: SenderGroupAction) {
+    if (action === "trash") deleteMessages(ids);
+    else applyAction(ids, action);
+    if (checkedIds.length > 0) {
+      const next = checkedIds.filter((id) => !ids.includes(id));
+      setCheckedIds(next);
+      if (next.length === 0) setSelectionMode(false);
+    }
+  }
+
   function assignLabel(labelId: string, ids: string[], clearSelection = false) {
     if (ids.length === 0) return;
     setMessageLabel.mutate({ labelId, messageIds: ids, add: true });
@@ -619,6 +812,148 @@ export function InboxView() {
       </article>
     );
   }
+
+  /** Flips one sender group; the key already carries its account/folder scope. */
+  function toggleGroup(key: string) {
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  /** Starts dragging one group header; drops only land inside the same scope. */
+  function startGroupDrag(scopeKey: string, key: string) {
+    draggedGroupRef.current = { scopeKey, key };
+    setDraggedGroup({ scopeKey, key });
+  }
+
+  function overGroupDrag(scopeKey: string, key: string, event: DragEvent<HTMLDivElement>) {
+    const dragged = draggedGroupRef.current;
+    if (!dragged || dragged.scopeKey !== scopeKey || dragged.key === key) {
+      setDropGroup(null);
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    setDropGroup((current) =>
+      current && current.scopeKey === scopeKey && current.key === key && current.after === after
+        ? current
+        : { scopeKey, key, after },
+    );
+  }
+
+  /** Saves the new group order for this list scope and persists it. */
+  function dropGroupOn(
+    scopeKey: string,
+    key: string,
+    entries: ListEntry[],
+    event: DragEvent<HTMLDivElement>,
+  ) {
+    event.preventDefault();
+    const dragged = draggedGroupRef.current;
+    if (!dragged || dragged.scopeKey !== scopeKey || dragged.key === key) {
+      endGroupDrag();
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    const next = moveGroupKey(groupKeysOf(entries), dragged.key, key, after);
+    const updated = { ...groupOrder, [scopeKey]: next };
+    setGroupOrder(updated);
+    writeGroupOrder(updated);
+    endGroupDrag();
+  }
+
+  function endGroupDrag() {
+    draggedGroupRef.current = null;
+    setDraggedGroup(null);
+    setDropGroup(null);
+  }
+
+  /** The date divider above a grouped entry, using the entry's first message. */
+  function renderDivider(entry: ListEntry, index: number, entries: ListEntry[]) {
+    if (search) return null;
+    const anchor = anchorOf(entry);
+    const previous = index > 0 ? entries[index - 1] : null;
+    let startsDay = index === 0;
+    if (!startsDay && previous && anchor.time === "Yesterday") {
+      startsDay = anchorOf(previous).time !== "Yesterday";
+    }
+    if (!startsDay) return null;
+    return (
+      <div className="date-divider">
+        {anchor.time === "Yesterday"
+          ? "Yesterday"
+          : anchor.time.includes("AM") || anchor.time.includes("PM")
+            ? "Today"
+            : "Earlier"}
+      </div>
+    );
+  }
+
+  /** One list entry: a plain row, or a header with its body when it is open. */
+  function renderEntry(entry: ListEntry, scopeKey: string, index: number, entries: ListEntry[]) {
+    if (entry.kind === "message") {
+      return (
+        <div key={entry.message.id}>
+          {renderDivider(entry, index, entries)}
+          {renderRow(entry.message)}
+        </div>
+      );
+    }
+
+    const key = `${scopeKey}|${entry.key}`;
+    const open = openGroups.has(key);
+    const bodyId = `sender-group-body-${key.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
+    const ids = entry.messages.map((m) => m.id);
+    const checkedCount = ids.filter((id) => checkedIds.includes(id)).length;
+    const checked: "all" | "some" | "none" =
+      checkedCount === 0 ? "none" : checkedCount === ids.length ? "all" : "some";
+    const actions: SenderGroupAction[] = [];
+    if (entry.unread > 0) actions.push("read");
+    if (!inTrash) actions.push("archive");
+    actions.push("trash");
+    return (
+      <div key={key} className="sender-group">
+        {renderDivider(entry, index, entries)}
+        <SenderGroupHeader
+          group={entry}
+          open={open}
+          bodyId={bodyId}
+          selectionMode={selectionMode}
+          checked={checked}
+          onToggleChecked={() => toggleGroupChecked(ids)}
+          actions={actions}
+          onAction={(action) => runGroupAction(ids, action)}
+          inTrash={inTrash}
+          dragging={draggedGroup?.scopeKey === scopeKey && draggedGroup.key === entry.key}
+          dropTarget={
+            dropGroup?.scopeKey === scopeKey && dropGroup.key === entry.key
+              ? dropGroup.after
+                ? "after"
+                : "before"
+              : null
+          }
+          onDragStart={() => startGroupDrag(scopeKey, entry.key)}
+          onDragOver={(event) => overGroupDrag(scopeKey, entry.key, event)}
+          onDrop={(event) => dropGroupOn(scopeKey, entry.key, entries, event)}
+          onDragEnd={endGroupDrag}
+          onToggle={() => toggleGroup(key)}
+        />
+        {open && (
+          <div className="sender-group-body" id={bodyId}>
+            {entry.messages.map((m) => (
+              <div key={m.id}>{renderRow(m)}</div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
   /** The All mail / Unread tabs, shown beside the title in single mode. */
   const tabs = (
     <div className="mail-tabs" role="tablist" aria-label="Email status">
@@ -628,7 +963,9 @@ export function InboxView() {
           role="tab"
           aria-selected={tab === t}
           variant="toolbar"
-          className={`mail-tab${tab === t ? " active" : ""}`}
+          className={`mail-tab${tab === t ? " active" : ""}${
+            t === "Unread" && unreadCount > 0 ? " has-unread" : ""
+          }`}
           onClick={() => setTab(t)}
         >
           {t}
@@ -639,7 +976,7 @@ export function InboxView() {
   );
   return (
     <div
-      className={`inbox-layout${mobileReading ? " mobile-reading" : ""}${
+      className={`inbox-layout${mobileReading || selected ? " mobile-reading" : ""}${
         singlePane ? " single-pane" : ""
       }${singlePane && selected ? " reading-open" : ""}`}
     >
@@ -649,7 +986,7 @@ export function InboxView() {
             <div className="heading-title">
               <h1>{title}</h1>
               <span className={`heading-count${checkedIds.length > 0 ? " selection" : ""}`}>
-                {checkedIds.length > 0 ? `${checkedIds.length} selected` : visible.length}
+                {checkedIds.length > 0 ? `${checkedIds.length} selected` : viewCount}
               </span>
             </div>
             <p>
@@ -862,12 +1199,64 @@ export function InboxView() {
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
+              {/* A view toggle, not a menu: the list regroups at once and the
+                  pressed state is the only thing that changes. */}
+              {groupingAvailable && (
+                <Button
+                  variant="toolbar"
+                  className="filter-trigger group-toggle"
+                  aria-pressed={groupBySenderPref}
+                  title="Group by sender"
+                  onClick={() => setGroupBySender(!groupBySenderPref)}
+                >
+                  <Users />
+                  <span className="group-label">Group</span>
+                </Button>
+              )}
+              {groupingAvailable && groupBySenderPref && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="toolbar"
+                      className="filter-trigger group-mode"
+                      title="Group by"
+                    >
+                      <Globe />
+                      <span className="group-mode-label">
+                        {groupMode === "site" ? "By site" : "By address"}
+                      </span>
+                      <ChevronDown />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="action-menu">
+                    {GROUP_MODES.map((option) => (
+                      <DropdownMenuItem
+                        key={option.value}
+                        onClick={() => setGroupMode(option.value)}
+                      >
+                        {groupMode === option.value ? <Check /> : <span className="w-4" />}
+                        {option.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
           )}
         </div>
         {!singlePane && tabs}
         <div className="email-list">
-          {prioritySections && prioritySections.length > 0 ? (
+          {sectionGroups ? (
+            sectionGroups.map(({ section, scopeKey, entries }) => (
+              <section key={section.title} className="mail-section">
+                <h3 className="mail-section-title">
+                  {section.title}
+                  <span className="mail-section-count">{section.messages.length}</span>
+                </h3>
+                {entries.map((entry, index) => renderEntry(entry, scopeKey, index, entries))}
+              </section>
+            ))
+          ) : prioritySections && prioritySections.length > 0 ? (
             prioritySections.map((section) => (
               <section key={section.title} className="mail-section">
                 <h3 className="mail-section-title">
@@ -880,22 +1269,26 @@ export function InboxView() {
               </section>
             ))
           ) : visible.length > 0 ? (
-            visible.map((m, index) => (
-              <div key={m.id}>
-                {!search &&
-                  (index === 0 ||
-                    (m.time === "Yesterday" && visible[index - 1]?.time !== "Yesterday")) && (
-                    <div className="date-divider">
-                      {m.time === "Yesterday"
-                        ? "Yesterday"
-                        : m.time.includes("AM") || m.time.includes("PM")
-                          ? "Today"
-                          : "Earlier"}
-                    </div>
-                  )}
-                {renderRow(m)}
-              </div>
-            ))
+            listEntries ? (
+              listEntries.map((entry, index) => renderEntry(entry, groupScope, index, listEntries))
+            ) : (
+              visible.map((m, index) => (
+                <div key={m.id}>
+                  {!search &&
+                    (index === 0 ||
+                      (m.time === "Yesterday" && visible[index - 1]?.time !== "Yesterday")) && (
+                      <div className="date-divider">
+                        {m.time === "Yesterday"
+                          ? "Yesterday"
+                          : m.time.includes("AM") || m.time.includes("PM")
+                            ? "Today"
+                            : "Earlier"}
+                      </div>
+                    )}
+                  {renderRow(m)}
+                </div>
+              ))
+            )
           ) : (
             <div className="empty-state min-h-96">
               <div className="empty-state-symbol">{search ? <Search /> : <InboxIcon />}</div>
@@ -914,7 +1307,7 @@ export function InboxView() {
           )}
         </div>
         <div className="list-footer">
-          <span>{visible.length ? `1–${visible.length} of ${visible.length}` : "0 messages"}</span>
+          <span>{viewCount ? `1–${viewCount} of ${viewCount}` : "0 messages"}</span>
           <span className="flex items-center gap-2">
             {loadMore.isError && (
               <span
@@ -971,17 +1364,17 @@ export function InboxView() {
           fullscreen={readingFullscreen}
           onToggleFullscreen={toggleReadingFullscreen}
           previous={() => {
-            const i = visible.findIndex((m) => m.id === selected.id);
-            const prev = visible[i - 1];
+            const i = navigable.findIndex((m) => m.id === selected.id);
+            const prev = navigable[i - 1];
             if (prev) setSelectedId(prev.id);
           }}
           next={() => {
-            const i = visible.findIndex((m) => m.id === selected.id);
-            const next = visible[i + 1];
+            const i = navigable.findIndex((m) => m.id === selected.id);
+            const next = navigable[i + 1];
             if (next) setSelectedId(next.id);
           }}
-          position={visible.findIndex((m) => m.id === selected.id) + 1}
-          total={visible.length}
+          position={navigable.findIndex((m) => m.id === selected.id) + 1}
+          total={navigable.length}
         />
       ) : (
         <section className="reading-panel">
@@ -1173,6 +1566,7 @@ function ReadingPane({
     null,
   );
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [previewRequest, setPreviewRequest] = useState<PreviewRequest | null>(null);
   const [attachmentNote, setAttachmentNote] = useState<{ text: string; error: boolean } | null>(
     null,
   );
@@ -1255,21 +1649,30 @@ function ReadingPane({
   /**
    * Reopens a saved draft in the composer.
    *
-   * The cached row knows the subject and the body, but its `address` is the
-   * sender, not the recipient, so the recipients come from the native layer.
+   * The native layer now returns the draft's own text and rich text, so the
+   * editor shows what the mailbox holds even when the cached row is stale. The
+   * cached row stays the fallback: `address` there is the sender, not the
+   * recipient, so the recipients still come from the native layer.
    */
   async function editDraft() {
     setDraftError(null);
 
     try {
       const details = await draftDetails.mutateAsync(message.id);
+      const body = details.body?.trim()
+        ? details.body
+        : message.body?.trim()
+          ? message.body
+          : message.preview;
+      const html = details.bodyHtml || message.bodyHtml;
       openCompose("Edit draft", {
         accountId: message.accountId,
         to: details.to,
         cc: details.cc,
         bcc: details.bcc,
         subject: message.subject,
-        body: message.body ?? message.preview,
+        body,
+        ...(html ? { html } : {}),
         draftMessageId: message.id,
       });
     } catch (cause) {
@@ -1467,7 +1870,7 @@ function ReadingPane({
         </div>
         <div className="reading-position">
           <span>
-            {position} of {total}
+            {position > 0 ? `${position} of ${total}` : `${total} message${total === 1 ? "" : "s"}`}
           </span>
           <IconButton label="Previous email" onClick={previous} disabled={position === 1}>
             <ChevronLeft />
@@ -1743,6 +2146,21 @@ function ReadingPane({
                           {formatSize(file.size)} · {fileLabel(file)}
                         </span>
                       </div>
+                      {canPreview(file.name) && (
+                        <IconButton
+                          label={`Preview ${file.name}`}
+                          onClick={() =>
+                            setPreviewRequest({
+                              source: "mail",
+                              messageId: message.id,
+                              attachmentId: file.id,
+                              name: file.name,
+                            })
+                          }
+                        >
+                          <Eye />
+                        </IconButton>
+                      )}
                       <IconButton
                         label={`Download ${file.name}`}
                         disabled={downloading !== null}
@@ -2041,6 +2459,7 @@ function ReadingPane({
           </div>
         </DialogContent>
       </Dialog>
+      <AttachmentPreviewDialog request={previewRequest} onClose={() => setPreviewRequest(null)} />
     </section>
   );
 }

@@ -49,6 +49,7 @@
   --subtle: oklch(0.68 0.01 165);
   --accent: oklch(0.946 0.025 163);
   --destructive: oklch(0.57 0.19 28);
+  --destructive-soft: oklch(0.944 0.032 28);
   --border: oklch(0.925 0.006 165);
   --sidebar: oklch(0.981 0.003 165);
   --success: oklch(0.57 0.12 162);
@@ -311,17 +312,24 @@
 .notification-button {
   position: relative;
 }
-.notification-button.has-unread::after {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--primary);
-  border: 2px solid var(--background);
+.notification-count {
   position: absolute;
-  right: 6px;
-  top: 4px;
-  box-sizing: content-box;
+  top: -1px;
+  right: -1px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border: 2px solid var(--background);
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
 }
 .avatar {
   width: 35px;
@@ -821,9 +829,9 @@ body.resizing-sidebar .app-sidebar {
   font-weight: 750;
 }
 .heading-count {
-  padding: 2px 6px;
-  font-size: 10px;
-  font-weight: 500;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--muted-foreground);
   background: var(--secondary);
   border: 1px solid var(--border);
@@ -894,21 +902,29 @@ body.resizing-sidebar .app-sidebar {
   .bulk-tools .icon-button {
     width: 22px;
   }
-  /* The inbox-type button keeps its icon and tooltip, not its label. */
-  .inbox-type-label {
+  /* The inbox-type, group, and group-mode buttons keep their icon and tooltip,
+     not their label, in a narrow list column. */
+  .inbox-type-label,
+  .group-label,
+  .group-mode-label {
     display: none;
   }
 }
 .filter-trigger {
   color: var(--muted-foreground);
-  font-size: 10px;
-  gap: 6px;
+  font-size: 12px;
+  gap: 7px;
   padding: 0;
-  height: 26px;
+  height: 30px;
 }
+/* The Inbox type and Sort menus were the smallest controls in their row. */
 .filter-trigger svg {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
+}
+.filter-trigger svg:last-child {
+  width: 14px;
+  height: 14px;
 }
 /* Empty trash sits beside Refresh and keeps only its icon in a narrow column. */
 .empty-trash {
@@ -941,9 +957,9 @@ body.resizing-sidebar .app-sidebar {
   border-radius: 0;
   padding: 0 2px;
   border-bottom: 2px solid transparent;
-  gap: 7px;
+  gap: 8px;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: 12px;
 }
 .mail-tab.active {
   border-bottom-color: var(--primary);
@@ -951,13 +967,24 @@ body.resizing-sidebar .app-sidebar {
   font-weight: 600;
 }
 .tab-number {
-  font-size: 9px;
-  padding: 1px 5px;
-  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
   background: var(--secondary);
 }
 .mail-tab.active .tab-number {
   background: var(--accent);
+}
+/* Unread is the one tab that reports work left, so it turns red while that
+   count is above zero; an empty inbox keeps the quiet muted style. */
+.mail-tab.has-unread:not(.active) {
+  color: var(--destructive);
+}
+.mail-tab.has-unread .tab-number {
+  color: var(--destructive);
+  background: var(--destructive-soft);
+  font-weight: 700;
 }
 .email-list {
   overflow-y: auto;
@@ -1233,6 +1260,170 @@ body.resizing-sidebar .app-sidebar {
   .email-row:hover .row-actions,
   .email-row:focus-within .row-actions {
     display: flex;
+  }
+}
+/* Sender groups: one collapsible header per repeated sender. The header is a
+   single button (the whole line toggles), and its members are ordinary rows
+   inside `.sender-group-body`. */
+.sender-group-head {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+  transition: background 150ms ease;
+}
+.sender-group-head:hover {
+  background: var(--sidebar);
+}
+.sender-group-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  /* The avatar lands on the same column as a plain row's avatar: 22px of row
+     padding, then the chevron and its gap take the place of nothing else. */
+  padding: 14px 20px 14px 22px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline-offset: -3px;
+}
+.sender-group-chevron {
+  width: 14px;
+  height: 14px;
+  margin-top: 11px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  transition: transform 150ms ease;
+}
+.sender-group-toggle[aria-expanded="true"] .sender-group-chevron {
+  transform: rotate(90deg);
+}
+.sender-group-head .avatar {
+  width: 34px;
+  height: 34px;
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+.sender-group-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.sender-group-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.sender-group-name {
+  font-size: calc(11px * var(--mail-scale, 1));
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sender-group-count,
+.sender-group-unread {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.sender-group-count {
+  color: var(--muted-foreground);
+  background: var(--secondary);
+}
+.sender-group-unread {
+  color: var(--primary);
+  background: var(--brand-soft);
+}
+.sender-group-time {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 9px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.sender-group-subject {
+  font-size: calc(11px * var(--mail-scale, 1));
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sender-group-body {
+  /* 24px + the 2px rule + the row's own 22px padding keeps members' avatars
+     exactly under the group header's avatar. */
+  margin-left: 24px;
+  border-left: 2px solid var(--brand-soft);
+}
+/* The group's checkbox sits in the row checkbox column, vertically centred in
+   the shorter header, and is a sibling of the toggle button. */
+.sender-group-check {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+/* The group menu stays visible: the header has no hover bar to reveal it. */
+.sender-group-menu {
+  align-self: center;
+  margin-right: 8px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+/* The grip is the visible affordance for dragging the whole header. */
+.sender-group-grip {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  opacity: 0.45;
+  cursor: grab;
+  transition: opacity 150ms ease;
+}
+.sender-group-head:hover .sender-group-grip {
+  opacity: 0.9;
+}
+.sender-group-grip:active {
+  cursor: grabbing;
+}
+.sender-group-grip svg {
+  width: 14px;
+  height: 14px;
+}
+.sender-group-head.dragging {
+  opacity: 0.55;
+}
+.sender-group-head.drop-before {
+  box-shadow: inset 0 2px 0 var(--primary);
+}
+.sender-group-head.drop-after {
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+/* The Group toggle in the list toolbar: pressed reads as the active view. */
+.group-toggle {
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.group-toggle[aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--brand-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sender-group-chevron {
+    transition: none;
   }
 }
 .archive-badge {
@@ -1781,6 +1972,73 @@ body.resizing-sidebar .app-sidebar {
   align-items: center;
   gap: 8px;
 }
+/* The attachment preview is a workspace-sized dialog: the finished document
+   keeps its own scroll area, so the app frame around it never moves. */
+.attachment-preview-dialog {
+  width: 80vw;
+  max-width: 1100px;
+  height: 78vh;
+  min-height: 360px;
+  max-height: 900px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 18px 20px 16px;
+}
+.attachment-preview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-right: 34px;
+}
+.attachment-preview-title {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachment-preview-body {
+  display: flex;
+  min-height: 0;
+}
+.attachment-preview-frame {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+.attachment-preview-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sidebar);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.attachment-preview-state.error {
+  color: var(--destructive);
+}
+.attachment-preview-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.6;
+}
+@media (max-width: 700px) {
+  .attachment-preview-dialog {
+    width: calc(100vw - 24px);
+    height: 82vh;
+    padding: 16px 14px 14px;
+  }
+}
 .delivery-report {
   max-width: 560px;
 }
@@ -2087,6 +2345,9 @@ body.resizing-sidebar .app-sidebar {
   white-space: nowrap;
 }
 .notice-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 10px;
   color: var(--muted-foreground);
 }
@@ -2094,6 +2355,41 @@ body.resizing-sidebar .app-sidebar {
   padding: 8px 4px;
   font-size: 11px;
   color: var(--muted-foreground);
+}
+.notice-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.notice-section + .notice-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.notice-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 4px;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.notice-tag {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--warning) 18%, transparent);
+  color: color-mix(in oklch, var(--warning) 70%, var(--foreground));
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 15px;
+}
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 /* The account switcher is a workspace-sized dialog: the card area gets the
    leftover height and scrolls on its own, while the header and the footer
@@ -2200,6 +2496,46 @@ body.resizing-sidebar .app-sidebar {
   flex: none;
   margin-left: auto;
   color: var(--primary);
+}
+/* The sidebar pin sits beside the row, never inside it: a button cannot hold
+   another button, and the row itself is the switch. */
+.account-switch-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+.account-switch-row .account-switch {
+  flex: 1;
+  min-width: 0;
+}
+.account-switch-pin {
+  align-self: center;
+  flex: none;
+  color: var(--subtle);
+}
+/* In the card views the pin moves into the tile's free top corner instead of
+   narrowing every card by a column. */
+.account-switch-list.tiles .account-switch-row,
+.account-switch-list.icons .account-switch-row {
+  position: relative;
+  display: block;
+}
+.account-switch-list.tiles .account-switch-pin,
+.account-switch-list.icons .account-switch-pin {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+}
+.account-switch-pin.pinned,
+.account-pin.pinned {
+  color: var(--primary);
+}
+.account-switch-pin.pinned svg,
+.account-pin.pinned svg {
+  fill: currentColor;
 }
 /* Tiles: the icon sits above the address, like a folder card. */
 .account-switch-list.tiles .account-switch,
@@ -2315,13 +2651,24 @@ body.resizing-sidebar .app-sidebar {
 .compose-dialog {
   padding: 0;
   max-width: 680px;
+  max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
   gap: 0;
-  overflow: hidden;
+  /* `clip` instead of `hidden`: a focused field (the To input autofocuses)
+     can scroll a hidden-overflow box, which used to push the heading and the
+     From/To/Subject rows out of sight. Clipping has no scroll position. */
+  overflow: clip;
   border-radius: 8px;
   box-shadow: var(--shadow-float);
+  /* The shared dialog class carries Tailwind's `duration-200`, which leaves
+     `transition-property: all` on the panel. Left in place, every pointer move
+     of a drag or a resize would be eased over 200 ms and the window would feel
+     like it is lagging behind the cursor. */
+  transition: none;
+  /* The toolbar collapses into the ⋮ menu by the panel's own width. */
+  container: compose / inline-size;
 }
 /* The composer is a floating panel: drag the heading to move it, drag the
    bottom-right corner to resize it. Geometry comes from inline custom
@@ -2331,18 +2678,26 @@ body.resizing-sidebar .app-sidebar {
   top: var(--compose-y);
   width: var(--compose-width);
   height: var(--compose-height);
-  max-width: none;
-  max-height: none;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
   translate: none;
   transform: none;
 }
+/* The heading, the fields, the toolbar and the footer keep their own height;
+   only the body between them grows, shrinks and scrolls. */
+.compose-dialog > .compose-heading,
+.compose-dialog > .compose-fields,
+.compose-dialog > .compose-format,
+.compose-dialog > .compose-footer,
+.compose-dialog > .compose-error,
+.compose-dialog > .attachment-chips {
+  flex: 0 0 auto;
+}
 /* Inside a panel with an explicit height the editor owns the leftover space,
    so resizing taller grows the writing area instead of leaving a gap. */
-@media (min-width: 901px) {
-  .compose-dialog.compose-floating .compose-editor {
-    min-height: 0;
-    max-height: none;
-  }
+.compose-dialog.compose-floating .compose-editor {
+  min-height: 0;
+  max-height: none;
 }
 .compose-heading {
   cursor: grab;
@@ -2400,10 +2755,11 @@ body.resizing-sidebar .app-sidebar {
   color: var(--primary);
 }
 .compose-heading {
-  height: 60px;
+  height: 48px;
+  flex: 0 0 48px;
   display: flex;
   align-items: center;
-  padding: 0 25px;
+  padding: 0 20px;
   background: var(--sidebar);
   border-bottom: 1px solid var(--border);
 }
@@ -2449,6 +2805,83 @@ body.resizing-sidebar .app-sidebar {
   width: auto;
   font-size: 10px;
   margin-left: auto;
+}
+/* The To/Cc/Bcc rows grow downwards as chips wrap, like Gmail's. */
+.compose-field.compose-recipients {
+  align-items: flex-start;
+  gap: 8px;
+}
+.compose-field.compose-recipients > label {
+  padding-top: 13px;
+}
+.recipient-box {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 45px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 0;
+  cursor: text;
+}
+.recipient-box input {
+  flex: 1;
+  min-width: 110px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 12px;
+  color: var(--foreground);
+}
+.recipient-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 3px 0 3px;
+  border-radius: 13px;
+  background: var(--accent);
+  font-size: 11px;
+  color: var(--foreground);
+}
+.recipient-avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+.recipient-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recipient-remove {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.recipient-remove:hover,
+.recipient-remove:focus-visible {
+  background: var(--border);
+  color: var(--foreground);
 }
 .compose-editor {
   display: block;
@@ -2497,22 +2930,185 @@ body.resizing-sidebar .app-sidebar {
   color: var(--muted-foreground);
 }
 .compose-format {
-  flex-wrap: wrap;
+  /* One row, never two: anything that does not fit moves into the ⋮ menu by
+     the container queries below, so the toolbar keeps a fixed height. */
+  flex-wrap: nowrap;
+  /* The formatting popovers hang from the toolbar, not from one button, so a
+     wrapped row or a narrow panel can never clip them at the edge. */
+  position: relative;
 }
 .compose-tool {
-  position: relative;
   display: inline-flex;
 }
 .compose-popover {
   position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
+  top: calc(100% + 6px);
+  left: 19px;
   z-index: 30;
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--background);
   box-shadow: var(--shadow-float);
+}
+/* The last toolbar button opens towards the right edge instead. */
+.compose-popover-end {
+  left: auto;
+  right: 19px;
+}
+.compose-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 29px;
+  max-width: 116px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 11px;
+  cursor: pointer;
+}
+.compose-select:hover,
+.compose-select[aria-expanded="true"] {
+  background: var(--accent);
+}
+.compose-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compose-size-select {
+  max-width: 84px;
+}
+.font-popover,
+.size-popover {
+  display: flex;
+  min-width: 168px;
+  max-height: max(140px, calc(var(--compose-height, 660px) - 250px));
+  flex-direction: column;
+  overflow-y: auto;
+}
+.compose-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.compose-menu-item:hover,
+.compose-menu-item:focus-visible,
+.compose-menu-item[aria-checked="true"] {
+  background: var(--accent);
+}
+.compose-menu-item > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compose-menu-item kbd {
+  font: inherit;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.compose-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 0;
+}
+.compose-menu-sep {
+  height: 1px;
+  margin: 6px 0;
+  background: var(--border);
+}
+.compose-commands {
+  width: 248px;
+  /* The panel clips its overflow, so a popover can only use the room between
+     the toolbar and the footer; it scrolls inside that instead of being cut. */
+  max-height: max(140px, calc(var(--compose-height, 660px) - 250px));
+  overflow-y: auto;
+}
+.compose-menu-label {
+  padding: 6px 8px 2px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+.compose-menu-colors {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 4px;
+  padding: 2px 4px 4px;
+}
+.compose-menu-select {
+  flex: 1;
+  min-width: 0;
+  height: 27px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 11px;
+}
+/* The toolbar keeps one row at every panel width. The primary controls stay
+   inline; the rest are reachable from the ⋮ menu, which holds the full set. */
+@container compose (max-width: 660px) {
+  .compose-format .tool-secondary {
+    display: none;
+  }
+}
+@container compose (max-width: 520px) {
+  .compose-format .tool-compact {
+    display: none;
+  }
+}
+@container compose (max-width: 430px) {
+  .compose-format .tool-font,
+  .compose-format .tool-size {
+    display: none;
+  }
+}
+.compose-context-menu {
+  min-width: 192px;
+}
+.compose-context-item {
+  gap: 8px;
+  font-size: 12px;
+}
+.compose-context-item > span {
+  flex: 1;
+}
+.color-popover {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  width: 216px;
+}
+.color-choice {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.color-choice:hover,
+.color-choice:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 .link-popover {
   display: flex;
@@ -2606,8 +3202,11 @@ body.resizing-sidebar .app-sidebar {
 }
 .compose-footer {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  padding: 15px 24px;
+  height: 48px;
+  flex: 0 0 48px;
+  padding: 0 20px;
   gap: 9px;
   border-top: 1px solid var(--border);
 }
@@ -2623,6 +3222,11 @@ body.resizing-sidebar .app-sidebar {
   font-size: 11px;
 }
 .compose-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 10px;
   color: var(--muted-foreground);
 }
@@ -2630,7 +3234,7 @@ body.resizing-sidebar .app-sidebar {
   margin-left: auto;
 }
 .compose-send {
-  min-width: 100px;
+  min-width: 106px;
   font-size: 12px;
 }
 .preview-info {
@@ -2817,6 +3421,17 @@ body.resizing-sidebar .app-sidebar {
 .account-card-actions > button:first-child {
   flex: 1;
   font-size: 10px;
+}
+.accounts-pin-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -10px 0 18px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.accounts-pin-hint svg {
+  flex: none;
 }
 .account-card.add-card {
   display: flex;
@@ -3043,6 +3658,12 @@ body.resizing-sidebar .app-sidebar {
   font-size: 11px;
   margin-bottom: 23px;
   line-height: 1.8;
+}
+/* The one explanatory line under a settings section, smaller than the intro. */
+.settings-section > .settings-note {
+  margin: 14px 0 0;
+  font-size: 10px;
+  line-height: 1.7;
 }
 .setting-row {
   display: flex;
@@ -3655,9 +4276,6 @@ body.resizing-sidebar .app-sidebar {
   .header-actions {
     gap: 6px;
   }
-  .header-actions > .notification-button {
-    display: none;
-  }
   .email-list-panel {
     width: 360px;
   }
@@ -3875,40 +4493,17 @@ body.resizing-sidebar .app-sidebar {
   .theme-preview {
     height: 80px;
   }
-  .compose-dialog {
-    width: calc(100% - 24px);
-    max-height: calc(100dvh - 30px);
-  }
-  /* Below 901px the panel fills the screen again: dragging and resizing would
-     only fight the small viewport. */
-  .compose-dialog.compose-floating {
-    left: 50%;
-    top: 50%;
-    width: calc(100% - 24px);
-    height: auto;
-    max-width: none;
-    max-height: calc(100dvh - 30px);
-    translate: -50% -50%;
-  }
   .compose-heading {
-    cursor: default;
-  }
-  .compose-resize {
-    display: none;
-  }
-  .compose-heading {
-    height: 54px;
-    padding: 0 20px;
+    padding: 0 16px;
   }
   .compose-fields {
-    padding: 0 20px;
+    padding: 0 16px;
   }
   .compose-editor {
-    min-height: 190px;
-    padding: 20px;
+    padding: 16px;
   }
   .compose-footer {
-    padding: 13px 20px;
+    padding: 0 16px;
   }
   .preview-info {
     display: none;

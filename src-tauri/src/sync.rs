@@ -11,6 +11,26 @@ const THROTTLE_SECONDS: i64 = 20;
 /// How many inbox messages one page holds.
 const PAGE_SIZE: u32 = 25;
 
+/// What one refresh learned, for the caller that decides about toasts.
+///
+/// `sync_inner` never shows anything: it reports the facts and the command
+/// layer hands them to `notify`, so a failed toast can never fail a sync.
+#[derive(Debug, Default)]
+pub struct SyncReport {
+    /// True when this (account, folder) had never been synced before.
+    pub first_sync: bool,
+    /// Unread messages on the newest page that was just fetched.
+    pub unread: Vec<UnreadMail>,
+}
+
+/// One unread message from a refreshed page, with only what a toast needs.
+#[derive(Debug, Clone)]
+pub struct UnreadMail {
+    pub provider_id: String,
+    pub sender: String,
+    pub subject: String,
+}
+
 /// Refreshes one folder of one account and replaces its newest cached slice.
 ///
 /// A revoked or expired refresh token flips the account into the
@@ -22,17 +42,17 @@ pub async fn sync_account(
     account: &StoredAccount,
     folder: &str,
     force: bool,
-) -> Result<(), AppError> {
+) -> Result<SyncReport, AppError> {
     // A provider this build cannot read is skipped, so its cache is left alone
     // instead of looking like an empty inbox.
     let Some(provider) = providers::for_kind(&account.kind) else {
-        return Ok(());
+        return Ok(SyncReport::default());
     };
 
     // Two queries often arrive together (the shell and the inbox); only the
     // first one talks to Google.
     if !session.begin_sync(&account.id) {
-        return Ok(());
+        return Ok(SyncReport::default());
     }
 
     let result = sync_inner(database, session, provider, account, folder, force).await;
@@ -54,18 +74,22 @@ async fn sync_inner(
     account: &StoredAccount,
     folder: &str,
     force: bool,
-) -> Result<(), AppError> {
+) -> Result<SyncReport, AppError> {
     if !provider.folders().contains(&folder) {
-        return Ok(());
+        return Ok(SyncReport::default());
     }
 
     if !force {
         if let Some(last) = database.last_sync(&account.id, folder)? {
             if (Utc::now() - last).num_seconds() < THROTTLE_SECONDS {
-                return Ok(());
+                return Ok(SyncReport::default());
             }
         }
     }
+
+    // Read before the rows are replaced: the first sync of a folder is the
+    // silent baseline for it, independent of every other folder.
+    let first_sync = database.last_sync(&account.id, folder)?.is_none();
 
     let token = access_token(database, session, account).await?;
 
@@ -98,7 +122,18 @@ async fn sync_inner(
     database.mark_needs_reconnect(&account.id, false)?;
     database.mark_sync_error(&account.id, None)?;
 
-    Ok(())
+    let unread = page
+        .messages
+        .iter()
+        .filter(|message| message.unread)
+        .map(|message| UnreadMail {
+            provider_id: message.provider_id.clone(),
+            sender: message.sender.clone(),
+            subject: message.subject.clone(),
+        })
+        .collect();
+
+    Ok(SyncReport { first_sync, unread })
 }
 
 /// Loads the next older page of one account's inbox.

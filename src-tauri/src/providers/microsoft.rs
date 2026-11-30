@@ -957,7 +957,7 @@ pub async fn find_draft(
     Ok(draft.is_draft.unwrap_or(true).then_some(draft.id))
 }
 
-/// Reads the recipients a draft carries.
+/// Reads the recipients and content a draft carries.
 pub async fn draft_details(
     http: &reqwest::Client,
     token: &str,
@@ -965,7 +965,7 @@ pub async fn draft_details(
 ) -> Result<Option<DraftHeaders>, AppError> {
     let response = http
         .get(format!(
-            "{GRAPH}/me/messages/{message_id}?$select=id,toRecipients,ccRecipients,bccRecipients"
+            "{GRAPH}/me/messages/{message_id}?$select=id,isDraft,toRecipients,ccRecipients,bccRecipients"
         ))
         .bearer_auth(token)
         .send()
@@ -982,21 +982,71 @@ pub async fn draft_details(
         #[serde(default)]
         id: String,
         #[serde(default)]
+        is_draft: Option<bool>,
+    }
+
+    let draft: Draft = read_json(response).await?;
+    if !draft.is_draft.unwrap_or(true) || draft.id.is_empty() {
+        return Ok(None);
+    }
+
+    Ok(Some(draft_by_id(http, token, &draft.id).await?))
+}
+
+/// Reads one draft by its own id; a Graph draft and its message share the id.
+pub async fn draft_by_id(
+    http: &reqwest::Client,
+    token: &str,
+    draft_id: &str,
+) -> Result<DraftHeaders, AppError> {
+    let response = http
+        .get(format!(
+            "{GRAPH}/me/messages/{draft_id}?$select=id,toRecipients,ccRecipients,bccRecipients,body"
+        ))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(network)?;
+
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "camelCase")]
+    struct Draft {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
         to_recipients: Vec<Recipient>,
         #[serde(default)]
         cc_recipients: Vec<Recipient>,
         #[serde(default)]
         bcc_recipients: Vec<Recipient>,
+        #[serde(default)]
+        body: Option<Body>,
     }
 
     let draft: Draft = read_json(response).await?;
+    let content = draft.body.unwrap_or_default();
+    let html = content
+        .content_type
+        .as_deref()
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("html"));
+    let raw = content.content.unwrap_or_default();
 
-    Ok(Some(DraftHeaders {
-        draft_id: draft.id,
+    Ok(DraftHeaders {
+        draft_id: if draft.id.is_empty() {
+            draft_id.to_string()
+        } else {
+            draft.id
+        },
         to: addresses(&draft.to_recipients),
         cc: addresses(&draft.cc_recipients),
         bcc: addresses(&draft.bcc_recipients),
-    }))
+        body: if html {
+            html_to_text(&raw)
+        } else {
+            normalize_text(&raw)
+        },
+        body_html: if html { sanitize_html(&raw) } else { String::new() },
+    })
 }
 
 fn addresses(recipients: &[Recipient]) -> String {

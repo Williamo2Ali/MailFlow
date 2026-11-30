@@ -14,6 +14,7 @@ import type {
   ArchivedMessage,
   ArchivedMessageDetail,
   AttachmentInfo,
+  AttachmentPreview,
   BrowserInfo,
   DeleteResult,
   DraftDetails,
@@ -21,6 +22,7 @@ import type {
   Label,
   Mail,
   MessageAction,
+  NotificationSettings,
   OutgoingMail,
   SendReport,
   UnsubscribeResult,
@@ -48,6 +50,9 @@ export const tauriMailService: MailService = {
 
   downloadAttachment: (messageId, attachmentId) =>
     invoke<string | null>("download_attachment", { messageId, attachmentId }),
+
+  previewAttachment: (messageId, attachmentId) =>
+    invoke<AttachmentPreview>("preview_attachment", { messageId, attachmentId }),
 
   openMessageLink: (url: string, browserPath?: string) =>
     invoke<void>("open_message_link", { url, browserPath: browserPath ?? null }),
@@ -157,6 +162,9 @@ export const tauriMailService: MailService = {
   archiveSaveAttachment: (messageId, attachmentId) =>
     invoke<string | null>("archive_save_attachment", { messageId, attachmentId }),
 
+  archivePreviewAttachment: (messageId, attachmentId) =>
+    invoke<AttachmentPreview>("archive_preview_attachment", { messageId, attachmentId }),
+
   archiveDeleteMessage: (messageId) => invoke<boolean>("archive_delete_message", { messageId }),
 
   archiveClear: (accountId) => invoke<ArchiveDeleteResult>("archive_clear", { accountId }),
@@ -165,4 +173,10 @@ export const tauriMailService: MailService = {
 
   archiveExportMbox: (path) =>
     invoke<ArchiveExport | null>("archive_export_mbox", { path: path ?? null }),
+
+  getNotificationSettings: () => invoke<NotificationSettings>("notification_settings"),
+
+  setNotificationSettings: (settings) => invoke<void>("set_notification_settings", { settings }),
+
+  testNotification: () => invoke<void>("test_notification"),
 };

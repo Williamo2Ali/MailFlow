@@ -211,6 +211,19 @@ pub async fn draft_details(
     }
 }
 
+pub async fn draft_by_id(
+    http: &reqwest::Client,
+    token: &str,
+    kind: &str,
+    draft_id: &str,
+) -> Result<DraftHeaders, AppError> {
+    match kind {
+        "google" => google::draft_by_id(http, token, draft_id).await,
+        "microsoft" => microsoft::draft_by_id(http, token, draft_id).await,
+        other => Err(unsupported(other, "Drafts")),
+    }
+}
+
 pub async fn download_attachment(
     http: &reqwest::Client,
     token: &str,

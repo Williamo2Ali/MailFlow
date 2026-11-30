@@ -84,12 +84,23 @@ export type AttachmentMeta = {
   size: number;
 };
 
+/** A finished preview built in Rust. `html` is a complete sanitized document. */
+export type AttachmentPreview = {
+  kind: "image" | "pdf" | "text" | "markdown" | "office" | "archive" | "blocked" | "unsupported";
+  html: string;
+  note: string | null;
+};
+
 /** What the composer needs to reopen a saved draft. */
 export type DraftDetails = {
   draftId: string;
   to: string;
   cc: string;
   bcc: string;
+  /** Plain-text body, present for drafts the native layer reads from a provider. */
+  body?: string;
+  /** Sanitized rich text, so reopening keeps the draft's formatting. */
+  bodyHtml?: string;
 };
 
 /** The ids Gmail assigned to a saved draft. */
@@ -378,6 +389,18 @@ export type ArchivedMessageDetail = {
 export type ArchiveDeleteResult = {
   messages: number;
   attachments: number;
+};
+
+/** Which folders may raise a desktop notification. */
+export type NotificationScope = "inbox_spam" | "inbox" | "spam";
+
+/** The saved native-notification choices, mirrored from `NotificationSettings` in Rust. */
+export type NotificationSettings = {
+  desktop: boolean;
+  preview: boolean;
+  scope: NotificationScope;
+  /** Whether MailFlow checks Inbox and Spam for mail while idle. */
+  background: boolean;
 };
 
 /** Sentinel used by the UI when the unified inbox is selected. */

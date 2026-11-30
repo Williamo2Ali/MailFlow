@@ -25,8 +25,21 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useArchiveActions, useArchiveRules, useArchiveStatus } from "@/hooks/use-archive";
-import { useAccounts, useBrowsers, usePickBrowser } from "@/hooks/use-mail-data";
-import { providerBrand, type ArchiveMoveMode, type ArchiveRule } from "@/types/domain";
+import {
+  useAccounts,
+  useBrowsers,
+  useNotificationSettings,
+  usePickBrowser,
+  useSetNotificationSettings,
+  useTestNotification,
+} from "@/hooks/use-mail-data";
+import {
+  providerBrand,
+  type ArchiveMoveMode,
+  type ArchiveRule,
+  type NotificationScope,
+  type NotificationSettings,
+} from "@/types/domain";
 import { MailFlowMark, ProviderIcon } from "@/components/mail/mail-primitives";
 import {
   MAIL_SCALE_MAX,
@@ -119,11 +132,39 @@ function Setting({
     </div>
   );
 }
-function SettingSelect({ label, options }: { label: string; options: string[] }) {
+/** One option in a settings `<select>`: plain text, or a value with its label. */
+type SettingOption = string | { value: string; label: string };
+
+function SettingSelect({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  options: SettingOption[];
+  /** Controlled only when both `value` and `onChange` are given. */
+  value?: string;
+  onChange?: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const normalized = options.map((option) =>
+    typeof option === "string" ? { value: option, label: option } : option,
+  );
+
   return (
-    <select className="setting-select" aria-label={label}>
-      {options.map((o) => (
-        <option key={o}>{o}</option>
+    <select
+      className="setting-select"
+      aria-label={label}
+      {...(value === undefined ? {} : { value })}
+      onChange={onChange ? (event) => onChange(event.target.value) : undefined}
+      disabled={disabled}
+    >
+      {normalized.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
       ))}
     </select>
   );
@@ -192,6 +233,9 @@ function SettingsSection({ section }: { section: string }) {
   } = usePreferences();
   const browsers = useBrowsers();
   const pickBrowser = usePickBrowser();
+  const notificationSettings = useNotificationSettings();
+  const saveNotifications = useSetNotificationSettings();
+  const testNotification = useTestNotification();
   const [density, setDensity] = useState("Comfortable");
   const [browserError, setBrowserError] = useState("");
   const installedBrowsers = browsers.data ?? [];
@@ -210,6 +254,19 @@ function SettingsSection({ section }: { section: string }) {
     } catch (cause) {
       setBrowserError(cause instanceof Error ? cause.message : String(cause));
     }
+  }
+  // Rust owns these values, so the switches mirror the database instead of
+  // local state. While the first read or a save is in flight they are disabled,
+  // which also keeps two quick clicks from overwriting each other.
+  const notificationValues: NotificationSettings = notificationSettings.data ?? {
+    desktop: true,
+    preview: true,
+    scope: "inbox_spam",
+    background: true,
+  };
+  const notificationBusy = notificationSettings.isLoading || saveNotifications.isPending;
+  function saveNotification(patch: Partial<NotificationSettings>) {
+    saveNotifications.mutate({ ...notificationValues, ...patch });
   }
   if (section === "General")
     return (
@@ -359,34 +416,85 @@ function SettingsSection({ section }: { section: string }) {
     return (
       <section className="settings-section">
         <h2>Notifications</h2>
-        <p>Stay in the loop, without losing your focus.</p>
+        <p>Windows delivers these; MailFlow decides when they are worth your attention.</p>
         <Setting
           title="Desktop notifications"
-          description="A gentle heads-up when new mail arrives."
+          description="A Windows notification when new mail lands in Inbox or Spam."
         >
-          <Switch defaultChecked aria-label="Desktop notifications" />
-        </Setting>
-        <Setting title="Notification sound" description="A little sound for a new conversation.">
-          <Switch aria-label="Notification sound" />
+          <Switch
+            checked={notificationValues.desktop}
+            onCheckedChange={(checked) => saveNotification({ desktop: checked })}
+            disabled={notificationBusy}
+            aria-label="Desktop notifications"
+          />
         </Setting>
         <Setting
           title="Show message previews"
-          description="Include the sender and subject in notifications."
+          description="Include the sender and subject in the notification."
         >
-          <Switch defaultChecked aria-label="Notification previews" />
-        </Setting>
-        <Setting title="App badge" description="Show the number of unread messages.">
-          <Switch defaultChecked aria-label="App badge" />
-        </Setting>
-        <Setting title="Do not disturb" description="A little uninterrupted time.">
-          <Switch aria-label="Do not disturb" />
-        </Setting>
-        <Setting title="Notify me about" description="Choose what deserves your attention.">
-          <SettingSelect
-            label="Notify me about"
-            options={["All new messages", "Important messages", "Starred contacts"]}
+          <Switch
+            checked={notificationValues.preview}
+            onCheckedChange={(checked) => saveNotification({ preview: checked })}
+            disabled={notificationBusy}
+            aria-label="Notification previews"
           />
         </Setting>
+        <Setting
+          title="Notify me about"
+          description="Choose which folders may raise a notification."
+        >
+          <SettingSelect
+            label="Notify me about"
+            value={notificationValues.scope}
+            onChange={(value) => saveNotification({ scope: value as NotificationScope })}
+            disabled={notificationBusy}
+            options={[
+              { value: "inbox_spam", label: "Inbox and Spam" },
+              { value: "inbox", label: "Inbox only" },
+              { value: "spam", label: "Spam only" },
+            ]}
+          />
+        </Setting>
+        <Setting
+          title="Check for new mail in the background"
+          description="Refresh Inbox and Spam every five minutes while MailFlow is open, so notifications can arrive when you are not clicking. Needs desktop notifications on."
+        >
+          <Switch
+            checked={notificationValues.background}
+            onCheckedChange={(checked) => saveNotification({ background: checked })}
+            disabled={notificationBusy}
+            aria-label="Background mail check"
+          />
+        </Setting>
+        <Setting
+          title="Send a test notification"
+          description="Check that Windows shows MailFlow notifications at all."
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => testNotification.mutate()}
+            disabled={testNotification.isPending}
+          >
+            <Play size={13} />
+            {testNotification.isPending ? "Sending…" : "Send test"}
+          </Button>
+        </Setting>
+        <p className="settings-note">
+          Windows controls the sound and Focus Assist for these notifications.
+        </p>
+        {notificationSettings.isError && (
+          <p className="provider-error" role="alert">
+            Notification settings could not be loaded.
+          </p>
+        )}
+        {testNotification.isError && (
+          <p className="provider-error" role="alert">
+            {testNotification.error instanceof Error
+              ? testNotification.error.message
+              : String(testNotification.error)}
+          </p>
+        )}
       </section>
     );
   if (section === "Reading")

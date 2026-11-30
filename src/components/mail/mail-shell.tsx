@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useState,
   type CSSProperties,
   type FormEvent,
@@ -40,6 +41,7 @@ import {
   Mail,
   SlidersHorizontal,
   Pencil,
+  Pin,
   Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -58,18 +60,27 @@ import {
   useAccounts,
   useCreateLabel,
   useLabels,
+  useMailSyncedEvents,
+  useMessageAction,
   useMessages,
   useRenameLabel,
 } from "@/hooks/use-mail-data";
 import { useArchiveEvents, useArchiveMarks } from "@/hooks/use-archive";
 import { isTauri } from "@/services";
-import { providerBrand, type Account, type Label, type Mail as MailMessage } from "@/types/domain";
+import { providerBrand, type Label, type Mail as MailMessage } from "@/types/domain";
 import { MailProvider, useMail } from "./mail-context";
 import { IconButton, Avatar, MailFlowMark, ProviderIcon } from "./mail-primitives";
 import { ComposeDialog } from "./compose-dialog";
 import { AddAccountDialog } from "./add-account-dialog";
 import { TitleBar } from "./titlebar";
 import { PreferencesProvider, usePreferences, type AccountsView } from "./preferences";
+import {
+  SIDEBAR_ACCOUNT_LIMIT,
+  pinnedAccounts,
+  sidebarAccounts,
+  toggleSidebarAccount,
+} from "./sidebar-accounts";
+import { sidebarFolderName, splitAlerts } from "./notification-utils";
 
 /**
  * TanStack Router adds a bare `active` class to every link that matches the
@@ -78,26 +89,6 @@ import { PreferencesProvider, usePreferences, type AccountsView } from "./prefer
  * green. Passing an empty class keeps the router's state without its class.
  */
 const NO_ROUTE_ACTIVE = { className: "" };
-
-/** The sidebar keeps two account rows; the rest wait behind All accounts. */
-const SIDEBAR_ACCOUNT_LIMIT = 2;
-
-/**
- * The rows the sidebar may show.
- *
- * When the list is longer than the limit, the active account replaces the last
- * row if it would otherwise be hidden, so the sidebar never claims an account
- * is selected while showing a different set of two.
- */
-function sidebarAccounts(accounts: Account[], activeId: string): Account[] {
-  if (accounts.length <= SIDEBAR_ACCOUNT_LIMIT) return accounts;
-
-  const head = accounts.slice(0, SIDEBAR_ACCOUNT_LIMIT);
-  if (head.some((item) => item.id === activeId)) return head;
-
-  const active = accounts.find((item) => item.id === activeId);
-  return active ? [...accounts.slice(0, SIDEBAR_ACCOUNT_LIMIT - 1), active] : head;
-}
 
 /** The layouts offered by the view menu in the All accounts modal. */
 const ACCOUNT_VIEWS = [
@@ -120,6 +111,8 @@ function Shell({ children }: { children: ReactNode }) {
   // One listener for the whole window: a backup started from Settings, the
   // inbox, or the reading pane reports its progress in the same place.
   useArchiveEvents();
+  // The background sync keeps the bell honest while nobody is clicking.
+  useMailSyncedEvents();
 
   const {
     search,
@@ -132,6 +125,7 @@ function Shell({ children }: { children: ReactNode }) {
     sidebarOpen,
     setSidebarOpen,
     setAddAccountOpen,
+    setSelectedMessageId,
   } = useMail();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const navigate = useNavigate();
@@ -144,6 +138,8 @@ function Shell({ children }: { children: ReactNode }) {
     resetSidebar,
     accountsView,
     setAccountsView,
+    sidebarAccountIds,
+    setSidebarAccountIds,
   } = usePreferences();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
@@ -161,20 +157,28 @@ function Shell({ children }: { children: ReactNode }) {
   const labels = useLabels(account);
   const createLabel = useCreateLabel();
   const renameLabel = useRenameLabel();
-  const unreadInbox = messages.filter((m) => m.unread && m.folder === "inbox");
-  const unreadTotal = unreadInbox.length;
-  // A short, scannable slice; the inbox itself holds the full list.
-  const notifications = unreadInbox.slice(0, 6);
+  const messageAction = useMessageAction();
+  // The bell follows Inbox and Spam; the sidebar's Inbox count stays Inbox-only.
+  const { inbox: inboxAlerts, spam: spamAlerts, all: alerts } = splitAlerts(messages);
+  const alertTotal = alerts.length;
+  const unreadInboxTotal = inboxAlerts.length;
   const drafts = messages.filter((m) => m.folder === "drafts").length;
   const spam = messages.filter((m) => m.folder === "spam").length;
   const archivedCount = useArchiveMarks(account).data?.length ?? 0;
   const primary = accounts.find((a) => !a.id.startsWith("acc_")) ?? accounts[0];
   const pendingReconnect = accounts.filter((a) => a.needsReconnect).length;
-  const sidebarRows = sidebarAccounts(accounts, account);
+  const sidebarRows = sidebarAccounts(accounts, account, sidebarAccountIds);
+  // Only a list longer than the rail needs a choice; until then every account
+  // is shown anyway and a pin would be a button that does nothing.
+  const canPinAccounts = accounts.length > SIDEBAR_ACCOUNT_LIMIT;
+  const chosenIds = pinnedAccounts(accounts, sidebarAccountIds).map((item) => item.id);
+  function togglePinned(accountId: string) {
+    setSidebarAccountIds(toggleSidebarAccount(accounts, sidebarAccountIds, accountId));
+  }
   const activeView = ACCOUNT_VIEWS.find((view) => view.value === accountsView) ?? ACCOUNT_VIEWS[0];
   const ViewIcon = activeView.Icon;
   const folders = [
-    { name: "Inbox", Icon: Inbox, count: unreadTotal ? String(unreadTotal) : "" },
+    { name: "Inbox", Icon: Inbox, count: unreadInboxTotal ? String(unreadInboxTotal) : "" },
     { name: "Starred", Icon: Star, count: "" },
     { name: "Important", Icon: Flame, count: "" },
     { name: "Sent", Icon: Send, count: "" },
@@ -244,9 +248,40 @@ function Shell({ children }: { children: ReactNode }) {
   }
   function openNotification(message: MailMessage) {
     setAccount(message.accountId);
-    selectFolder("Inbox");
+    selectFolder(sidebarFolderName(message.folder));
+    setSelectedMessageId(message.id);
     setNotificationsOpen(false);
     if (path !== "/") void navigate({ to: "/" });
+  }
+  // The selection now outlives `InboxView`, so it is cleared when the route
+  // leaves the inbox instead of on unmount. Returning to "/" later must show
+  // the list, not a message opened in a previous visit.
+  useEffect(() => {
+    if (path !== "/") setSelectedMessageId(null);
+  }, [path, setSelectedMessageId]);
+  function noticeRow(message: MailMessage) {
+    return (
+      <button
+        key={message.id}
+        type="button"
+        className="notice-row"
+        onClick={() => openNotification(message)}
+      >
+        <Avatar
+          name={message.initials}
+          {...(message.avatar ? { src: message.avatar } : {})}
+          {...(message.tone ? { tone: message.tone } : {})}
+        />
+        <span className="notice-copy">
+          <strong>{message.sender}</strong>
+          <span className="notice-subject">{message.subject}</span>
+          <span className="notice-time">
+            {message.time}
+            {message.folder === "spam" && <span className="notice-tag">Spam</span>}
+          </span>
+        </span>
+      </button>
+    );
   }
   function beginResize(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
@@ -328,11 +363,18 @@ function Shell({ children }: { children: ReactNode }) {
           </Button>
           <div className="header-divider" />
           <IconButton
-            label={unreadTotal ? `${unreadTotal} unread emails` : "Notifications"}
-            className={`notification-button${unreadTotal ? " has-unread" : ""}`}
+            label={
+              alertTotal
+                ? `${alertTotal} unread message${alertTotal === 1 ? "" : "s"} — ${inboxAlerts.length} in Inbox, ${spamAlerts.length} in Spam`
+                : "Notifications"
+            }
+            className={`notification-button${alertTotal ? " has-unread" : ""}`}
             onClick={() => setNotificationsOpen(true)}
           >
             <Bell />
+            {alertTotal > 0 && (
+              <span className="notification-count">{alertTotal > 99 ? "99+" : alertTotal}</span>
+            )}
           </IconButton>
           <Button
             variant="toolbar"
@@ -556,46 +598,65 @@ function Shell({ children }: { children: ReactNode }) {
         <DialogContent>
           <DialogTitle>Notifications</DialogTitle>
           <DialogDescription>
-            {notifications.length
-              ? `${unreadTotal} unread message${unreadTotal === 1 ? "" : "s"} in your inbox.`
+            {alertTotal
+              ? `${alertTotal} unread — ${inboxAlerts.length} in Inbox, ${spamAlerts.length} in Spam`
               : "You’re up to date."}
           </DialogDescription>
           <div className="notice-list">
-            {notifications.map((message) => (
-              <button
-                key={message.id}
-                type="button"
-                className="notice-row"
-                onClick={() => openNotification(message)}
-              >
-                <Avatar
-                  name={message.initials}
-                  {...(message.avatar ? { src: message.avatar } : {})}
-                  {...(message.tone ? { tone: message.tone } : {})}
-                />
-                <span className="notice-copy">
-                  <strong>{message.sender}</strong>
-                  <span className="notice-subject">{message.subject}</span>
-                  <span className="notice-time">{message.time}</span>
-                </span>
-              </button>
-            ))}
-            {notifications.length === 0 && (
-              <p className="notice-empty">No new messages. Enjoy the quiet.</p>
+            {alertTotal === 0 && <p className="notice-empty">No new messages. Enjoy the quiet.</p>}
+            {alertTotal > 0 && (
+              <>
+                <div className="notice-section">
+                  <div className="notice-section-head">
+                    <span>Inbox</span>
+                    <span>{inboxAlerts.length}</span>
+                  </div>
+                  {inboxAlerts.slice(0, 4).map(noticeRow)}
+                  {inboxAlerts.length === 0 && (
+                    <p className="notice-empty">Nothing unread in Inbox.</p>
+                  )}
+                </div>
+                <div className="notice-section">
+                  <div className="notice-section-head">
+                    <span>Spam</span>
+                    <span>{spamAlerts.length}</span>
+                  </div>
+                  {spamAlerts.slice(0, 4).map(noticeRow)}
+                  {spamAlerts.length === 0 && (
+                    <p className="notice-empty">Nothing unread in Spam.</p>
+                  )}
+                </div>
+              </>
             )}
           </div>
-          {notifications.length > 0 && (
-            <Button
-              variant="mail"
-              onClick={() => {
-                selectFolder("Inbox");
-                setNotificationsOpen(false);
-                if (path !== "/") void navigate({ to: "/" });
-              }}
-            >
-              <Inbox size={13} />
-              Open inbox
-            </Button>
+          {alertTotal > 0 && (
+            <div className="notice-actions">
+              <Button
+                variant="mail"
+                disabled={messageAction.isPending}
+                onClick={() => {
+                  messageAction.mutate({
+                    messageIds: alerts.map((message) => message.id),
+                    action: "read",
+                  });
+                  setNotificationsOpen(false);
+                }}
+              >
+                <CheckCheck size={13} />
+                Mark all as read
+              </Button>
+              <Button
+                variant="mail"
+                onClick={() => {
+                  selectFolder("Inbox");
+                  setNotificationsOpen(false);
+                  if (path !== "/") void navigate({ to: "/" });
+                }}
+              >
+                <Inbox size={13} />
+                Open inbox
+              </Button>
+            </div>
           )}
         </DialogContent>
       </Dialog>
@@ -608,6 +669,7 @@ function Shell({ children }: { children: ReactNode }) {
                 {accounts.length === 0
                   ? "No account is connected yet."
                   : `${accounts.length} account${accounts.length === 1 ? "" : "s"}. Switching syncs only the account you pick.`}
+                {canPinAccounts ? ` Pin up to ${SIDEBAR_ACCOUNT_LIMIT} for the sidebar.` : ""}
               </DialogDescription>
             </div>
             <DropdownMenu>
@@ -634,30 +696,57 @@ function Shell({ children }: { children: ReactNode }) {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-          <div className={`account-switch-list ${accountsView}`}>
-            {accounts.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                className={`account-switch${a.id === account ? " current" : ""}`}
-                onClick={() => switchAccount(a.id)}
-              >
-                <span className="account-switch-icon">
-                  <ProviderIcon provider={providerBrand(a)} />
-                </span>
-                <span className="account-switch-copy">
-                  <strong>{a.email}</strong>
-                  <span>
-                    {a.needsReconnect
-                      ? "Needs reconnect"
-                      : a.unread > 0
-                        ? `${a.unread} unread`
-                        : "Up to date"}
-                  </span>
-                </span>
-                {a.id === account && <Check size={14} className="account-switch-check" />}
-              </button>
-            ))}
+          <div
+            className={`account-switch-list ${accountsView}${canPinAccounts ? " pinnable" : ""}`}
+          >
+            {accounts.map((a) => {
+              const inSidebar = chosenIds.includes(a.id);
+              // Three rows is the rail's limit, so a fourth is refused until
+              // another one is unpinned; the tooltip says which.
+              const pinBlocked = !inSidebar && chosenIds.length >= SIDEBAR_ACCOUNT_LIMIT;
+              return (
+                <div className="account-switch-row" key={a.id}>
+                  <button
+                    type="button"
+                    className={`account-switch${a.id === account ? " current" : ""}`}
+                    onClick={() => switchAccount(a.id)}
+                  >
+                    <span className="account-switch-icon">
+                      <ProviderIcon provider={providerBrand(a)} />
+                    </span>
+                    <span className="account-switch-copy">
+                      <strong>{a.email}</strong>
+                      <span>
+                        {a.needsReconnect
+                          ? "Needs reconnect"
+                          : a.unread > 0
+                            ? `${a.unread} unread`
+                            : "Up to date"}
+                      </span>
+                    </span>
+                    {a.id === account && <Check size={14} className="account-switch-check" />}
+                  </button>
+                  {canPinAccounts && (
+                    <IconButton
+                      className={`account-switch-pin${inSidebar ? " pinned" : ""}`}
+                      label={
+                        pinBlocked
+                          ? a.id === account
+                            ? `${a.email} is open, so the sidebar shows it. Hide another account to pin it.`
+                            : `The sidebar holds ${SIDEBAR_ACCOUNT_LIMIT} accounts. Hide one first.`
+                          : inSidebar
+                            ? `Hide ${a.email} from the sidebar`
+                            : `Show ${a.email} in the sidebar`
+                      }
+                      disabled={pinBlocked}
+                      onClick={() => togglePinned(a.id)}
+                    >
+                      <Pin size={12} />
+                    </IconButton>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <div className="account-switch-actions">
             <Button

@@ -80,6 +80,9 @@ src/
     inbox-types.ts        The "Inbox type" values and their menu copy
     row-actions.ts        Which hover buttons each message folder gets
     row-actions.tsx       The row hover bar (icons and buttons only)
+    sender-groups.ts      Pure sender grouping for the list (keys, entries)
+    sender-group.tsx      One collapsible sender-group header
+    sender-group-order.ts Saved drag order for groups, per list scope
     mail-primitives.tsx   IconButton, Avatar, provider icon, brand mark
     titlebar.tsx          Custom window frame (desktop only)
     mail-data.ts          Bundled sample accounts and messages
@@ -104,6 +107,8 @@ error.rs          AppError (serialised to the frontend as a string)
 oauth.rs          Google loopback flow, PKCE, token exchange, keyring
 session.rs        In-memory access tokens + one-sync-per-account guard
 sync.rs           Refresh, pagination, throttling, reconnect handling
+notify.rs         Toast planning and the one sync-and-announce path
+background.rs     Five-minute Inbox/Spam refresh and mailflow://synced
 providers/
   mod.rs          MailProvider trait, folder vocabulary, for_kind()
   google.rs       Gmail adapter, MIME builder, labels, drafts
@@ -113,7 +118,7 @@ providers/
   mock.rs         Sample provider (used by tests)
 db/
   mod.rs          Queries and row mapping
-  migrations.rs   Schema v1 → v11, applied with PRAGMA user_version
+  migrations.rs   Schema v1 → v12, applied with PRAGMA user_version
 time_format.rs    "Today at 10:42", "Yesterday", date fallbacks
 ```
 
@@ -301,7 +306,17 @@ Microsoft desktop apps are public clients: no client secret is read or stored.
 - Filters: the Filter menu is paused for now. Its code stays in `inbox.tsx`
   behind a comment, because all of its options except "Has attachments"
   duplicate the tabs and the sidebar mailboxes.
-- Tabs: "All mail" and "Unread" (the unread tab shows a count).
+- Tabs: "All mail" and "Unread" (the unread tab shows a count). The count is
+  set a step larger than before, and the Unread tab turns red while its count is
+  above zero, so unread work is visible at a glance; an empty inbox keeps the
+  quiet muted style. The Inbox type and Sort menus use the same 12 px label and
+  16 px icons as the rest of the toolbar.
+- Opening a message marks it read, as in Gmail. The unread dot, the tab count,
+  and the Unread view change at once through the optimistic cache update, and
+  the provider is told in the background; no manual Refresh is needed. The open
+  message stays in the Unread list until it is closed, so the reading pane never
+  disappears the moment it is opened, and a manual "mark as unread" on the open
+  message is respected (reopening it marks it read again).
 - "Load more" appends the next Gmail page; it is hidden while searching or
   when Gmail has no further pages.
 - **Row hover actions.** Pointing at a row (or tabbing to it) shows a small
@@ -320,6 +335,32 @@ Microsoft desktop apps are public clients: no client secret is read or stored.
   button keeps the normal muted icon colour. A starred or important message
   also shows a small gold star/flame under its avatar, so the state is visible
   without hovering; the bar remains the place where it is changed.
+- **Group by sender** is a toolbar toggle after Sort, off by default and saved in
+  `localStorage`. Two or more messages from the same address collapse under one
+  header that shows the sender, how many messages there are, how many are
+  unread, and the newest subject and time. The header sits where the sender's
+  first message sat, so the chosen sort still decides the order; its members keep
+  their own order and appear when the header is opened. A sender with one
+  message, or with no address and no name, stays a normal row. By default the
+  key is the full address (`Name <address>` is reduced to the address and
+  lowercased), so different addresses at one site are separate groups; the menu
+  below can fold them together. Grouping is off while searching, in Sent and
+  Drafts, and it applies inside each Priority Inbox section separately.
+  Next/Previous and the "x of y" count walk only what is on screen, so a
+  collapsed group is one step; Select all and the "1–N of N" footer still count
+  every row. Opening a message that belongs to a collapsed group reveals that
+  group once, and it can be collapsed again afterwards. The toggle and the
+  headers follow the email text size; the label hides first in a narrow list
+  column, like the Inbox type label.
+- While Group is on, a small **By address / By site** menu sits beside it. By
+  site reduces `newsletter.trip.com` to `trip.com`, so every address at one site
+  shares a group; the rule keeps the last two labels, or three before a
+  two-letter country code (`b.co.uk`). It is a deliberate approximation, not a
+  public-suffix list.
+- Drag a group header by the grip at its right edge to reorder groups. The order
+  is saved per account/folder (and per Priority section) in `localStorage`;
+  dragging moves groups between the existing group slots, so single rows and the
+  order inside each group stay where they were.
 
 ### 4.3 Reading pane
 
@@ -447,15 +488,35 @@ Microsoft desktop apps are public clients: no client secret is read or stored.
 - The row hover bar is separate from this toolbar: it always acts on one
   message and is not rendered while selection mode is on, so "this row" and
   "the selected rows" never mix.
+- A sender-group header carries its own checkbox while selection mode is on. It
+  selects or clears **every member**, shows the partial state (an indeterminate
+  tick) when only some are selected, and never opens or closes the group.
+- The header's `⋯` menu acts on the whole group even while it is collapsed:
+  **Mark all as read** (only when something is unread), **Archive all** (not in
+  Trash), and **Move all to Trash** (inside Trash: **Delete all permanently**).
+  Both delete shapes go through `deleteMessages`, so the unarchived warning and
+  the permanent-delete confirmation still appear. Members removed by the action
+  drop out of the current selection.
 
 ### 4.8 Notifications and unread styling
 
 - Unread subjects use `--primary` (green), with a heavier weight.
-- The bell's dot exists only while unread inbox mail does.
-- The bell opens a dialog listing the real unread inbox messages (up to six),
-  with sender, subject, and time. Clicking one switches to that account,
-  selects Inbox, closes the dialog, and navigates to "/".
-- The dialog also offers "Open inbox" and an "up to date" empty state.
+- The bell counts every unread message in **Inbox and Spam** for the current
+  account and shows the number as a badge (`99+` beyond 99); it never shows a
+  silent dot.
+- The dialog has an Inbox section and a Spam section (up to four rows each, with
+  a `Spam` tag), a summary such as "5 unread — 3 in Inbox, 2 in Spam", the
+  per-section empty states, and "You’re up to date." when both are empty.
+- Clicking a row switches to that account, opens the message's own folder
+  (Inbox or Spam), selects the message, and navigates to "/". **Mark all as
+  read** marks every listed message read and closes the dialog; **Open inbox**
+  stays.
+- The bell is visible at every width, including the 900 px drawer layout.
+- The notification scope setting applies to Windows toasts only; the bell
+  always covers Inbox and Spam.
+- A Windows toast is grouped per folder: one toast for Inbox and one for Spam
+  per sync, at most. It names the sender and subject only when previews are on,
+  and never contains the message body.
 
 ### 4.9 Window, layout, text size
 
@@ -487,7 +548,7 @@ Security, and About. Controls wired to real behaviour are the app and email text
 sizes (shared with the sidebar preferences), the **Reading layout** choice in
 Appearance (two panes or the Gmail-style one-column view), the **Links** section
 (the browser message links open in, and whether MailFlow asks before opening
-one), and the whole **Backup** section:
+one), the **Notifications** section, and the whole **Backup** section:
 
 - **Backup** shows the archive path, message and attachment counts, size,
   schema version, last run, last error, and folder controls (Open, Open
@@ -503,10 +564,15 @@ one), and the whole **Backup** section:
 - A sticky progress panel shows the running job's kind, target, counts, current
   subject, and **Cancel**, and stays visible while another Settings section is
   open.
+- **Notifications** is stored in SQLite and read by Rust before any toast:
+  **Desktop notifications** and **Show message previews** are switches,
+  **Notify me about** offers Inbox and Spam / Inbox only / Spam only,
+  **Check for new mail in the background** turns the five-minute Inbox/Spam
+  refresh on or off, and **Send test** shows one toast whatever the switches
+  say. Windows owns the sound and Focus Assist.
 
 Preferences persist in `localStorage` through `preferences.tsx`. Theme, density,
-notification switches, language, time zone, and similar controls are still
-visual-only.
+language, time zone, and similar controls are still visual-only.
 
 ### 4.11 Local archive browser
 
@@ -582,7 +648,7 @@ All commands are declared in `commands.rs` and registered in `lib.rs`.
 | Command               | Args                                 | Returns             | Notes                                                          |
 | --------------------- | ------------------------------------ | ------------------- | -------------------------------------------------------------- |
 | `list_accounts`       | —                                    | `Account[]`         | Newest account order preserved                                 |
-| `list_messages`       | `accountId?`, `folder?`, `refresh?`  | `Mail[]`            | Syncs folder first, then returns all cached rows               |
+| `list_messages`       | `accountId?`, `folder?`, `refresh?`  | `Mail[]`            | Syncs that folder first (Inbox also syncs Spam), shows toasts, then returns all cached rows |
 | `load_more_messages`  | `accountId?`, `folder?`              | `Mail[]`            | Appends the next page, returns the full cache                  |
 | `has_more_messages`   | `accountId?`, `folder?`              | `bool`              | Drives the "Load more" control                                 |
 | `message_action`      | `messageIds`, `action`               | `void`              | `read`, `unread`, `star`, `unstar`, `archive`, `trash`, `spam` |
@@ -606,6 +672,9 @@ All commands are declared in `commands.rs` and registered in `lib.rs`.
 | `add_account`         | `kind`, `browserPath?`, `emailHint?` | `Account`           | Loopback OAuth                                                 |
 | `cancel_add_account`  | —                                    | `bool`              | Stops a waiting sign-in; the dialog calls it on close          |
 | `remove_account`      | `accountId`                          | `void`              | Cache + keyring cleanup                                        |
+| `notification_settings` | —                                  | `NotificationSettings` | Desktop, preview, scope, and background switches             |
+| `set_notification_settings` | `settings`                     | `void`              | Rejects an unknown scope before storing anything               |
+| `test_notification`   | —                                    | `void`              | One toast regardless of the switches                           |
 | `archive_status`      | —                                    | `ArchiveStatus`     | Path, counts, size, options, last run, current job             |
 | `archive_set_options` | `options`                            | `ArchiveStatus`     | Attachment cap; refused while a job runs                       |
 | `archive_pick_folder` | —                                    | `string \| null`    | Native folder picker                                           |
@@ -647,7 +716,7 @@ row never shows an error.
 
 ---
 
-## 6. Local database (schema v11)
+## 6. Local database (schema v12)
 
 SQLite lives in the app data directory as `mailflow.db`. Migrations are
 appended, never edited after shipping, and tracked by `PRAGMA user_version`.
@@ -663,6 +732,7 @@ appended, never edited after shipping, and tracked by `PRAGMA user_version`.
 | `labels`       | id, account_id, provider_id, name, color, created_at                                                                                                                                                                                  |
 | `draft_meta`   | message_id, draft_id, to_list, cc, bcc, updated_at                                                                                                                                                                                    |
 | `send_log`     | One row per send: message_id, provider_id, thread_id, recipients, cc, bcc, subject, status, error, bounce fields, created_at, updated_at                                                                                              |
+| `notified_messages` | message_id, account_id, notified_at — what a toast was shown for; no foreign key                                                                                                  |
 | `settings`     | key/value, including `samples_seeded`                                                                                                                                                                                                 |
 
 Key rules:
@@ -701,6 +771,11 @@ Key rules:
   uses the exact `Message-ID` in `In-Reply-To`/`References` first, then the
   failed recipient plus a send within 14 days. The status is a `CHECK`
   constraint, so no typo can invent a state.
+- `notified_messages` (v12) is written before a toast is shown — even while
+  notifications are off, and even during a folder's first sync — so turning
+  them on never announces old mail. Rows older than 90 days are pruned on
+  sync. The table has no foreign key because `messages` is rewritten with
+  `INSERT OR REPLACE`; a cascade would forget what was announced.
 
 ### 6.1 The archive database
 
@@ -844,6 +919,12 @@ important never moves it out of Inbox.
   `load_more` appends the next page and moves the cursor.
 - `starred` never prunes because it is a view over the other folders.
 - A failing account never hides the others: each is synced independently.
+- `list_messages` also syncs Spam after Inbox (best effort, its own throttle),
+  so the bell and the toasts see Spam without opening it.
+- `background.rs` repeats that Inbox + Spam sync every five minutes while the
+  app is open. It runs only when **Desktop notifications** and the background
+  switch are on, defers to a running query, and emits `mailflow://synced` after
+  each round so React refreshes its cached rows.
 
 ### 8.3 Message conversion
 
@@ -1006,17 +1087,34 @@ the app; it compiles, tests, and reports, and the user runs
 | Microsoft: "redirect URI" error              | The Entra registration needs the platform **Mobile and desktop** + `http://localhost`      |
 | Microsoft: missing mail permission           | Grant `Mail.ReadWrite` and `Mail.Send` in Entra, then reconnect and keep all boxes checked |
 | Microsoft 401 after a password change        | Refresh token revoked; the card shows "Needs reconnect" and one click re-authorises        |
+| A toast is titled "PowerShell" in development | The dev host owns the toast; an installed build shows the MailFlow name and icon            |
+| No toast appears although mail arrived       | Focus Assist or Windows notification settings; **Send test** in Settings proves the path     |
+| A new message shows up to five minutes late  | Background checking runs every five minutes while the app is open, and only when enabled     |
 
 Not implemented yet, and intentionally absent:
 
 - Server-side Gmail search.
-- Background push notifications (refresh is on demand).
+- Push delivery while MailFlow is closed or asleep; the five-minute check runs
+  only while the app is open.
+- Opening a specific message by clicking a Windows toast (the toast focuses the
+  window only).
+- A custom notification sound, a taskbar badge, Do not disturb, or per-account
+  muting; Windows owns the sound and Focus Assist.
 - Attachment preview inside the app (download and save work).
 - Packaging and installer.
 - Automatic backups after sync.
 - Row hover actions on touch or coarse-pointer screens; the bar is mouse-only.
 - Undo after archive or delete from the hover bar (a delete goes to Trash).
 - Hover actions on **Local archive** rows, where the actions would mean something different.
+- A group's open/closed state lasts for the session only; it is not saved across
+  restarts and never reaches the provider.
+- Sender groups key on the address by default; **By site** is an approximation
+  that knows `co.uk`-style suffixes by a short label rule, not every public
+  suffix, and an address without `@` never merges.
+- A dragged group order is saved per account/folder and can outlive the sort that
+  produced it; it never syncs or reaches the provider.
+- Groups cover the rows already loaded; a sender's older messages appear only
+  after **Load more**.
 - macOS and Linux builds — the current target is **Windows 10/11 only**.
 
 ---
@@ -1027,7 +1125,7 @@ Not implemented yet, and intentionally absent:
 2. **Incremental sync** — Gmail History API / Graph `delta` instead of
    re-reading the newest page.
 3. **Attachment preview** — render images and PDFs without leaving MailFlow.
-4. **Settings wiring** — theme, density, notification switches.
+4. **Settings wiring** — theme, density, and the remaining visual-only controls.
 5. **Packaging** — signed Windows installer and first-run setup.
 
 ---
@@ -1056,6 +1154,82 @@ Not implemented yet, and intentionally absent:
 ---
 
 ## 14. Change log
+
+### 2026-11-30 — A working bell, real notification settings, and background sync
+
+- The bell now counts unread mail in **Inbox and Spam** for the current account
+  and shows a numeric badge (`99+` past 99). Its dialog has an Inbox section and
+  a Spam section, tags Spam rows, offers **Mark all as read**, and opens the
+  clicked message in its own folder; the selection lives in the mail context so
+  a row click can reach the reading pane. The bell is no longer hidden at
+  900 px.
+- Notifications in Settings are real: desktop, previews, scope, a background
+  check switch, and a test toast, all stored in SQLite
+  (`notify.desktop`, `notify.preview`, `notify.scope`, `notify.background`) and
+  read by Rust before anything is shown. The sound, badge, and Do not disturb
+  placeholders are gone.
+- Schema v12 adds `notified_messages`, and the v11 step now writes its own
+  version so the new step cannot be skipped. Every existing message is recorded
+  as already announced, so upgrading never fires a burst.
+- A sync of Inbox also refreshes Spam (best effort, same throttle), so the bell
+  and the toasts see Spam without opening it. Every synced folder announces at
+  most one toast, once per message, with names and subjects only when previews
+  are on.
+- While the app is open, a five-minute background loop refreshes Inbox and Spam
+  when desktop notifications and the background switch are on; it emits
+  `mailflow://synced` so the list and the badge refresh without a click.
+  Notifications never fail a sync, and clicking a toast only focuses the window.
+
+### 2026-11-30 — Group by sender in the list
+
+- The list toolbar has a **Group** toggle after Sort. It folds every run of two
+  or more messages from one address under a collapsible header with the count,
+  the unread count, and the newest subject and time. The feature is off by
+  default and its choice persists; with it off the list is byte-for-byte the old
+  one.
+- Grouping is a view over cached rows only: no Rust, SQLite, or provider call
+  changed. It is disabled while searching and in Sent/Drafts, and it applies per
+  Priority Inbox section.
+- Next/Previous and the reading pane's position count walk the visible entries,
+  so a collapsed group is one step; Select all and the list footer still count
+  every message. Opening a message inside a collapsed group opens that group
+  once.
+- A group header has its own checkbox in selection mode (all/none/partial) and a
+  `⋯` menu for **Mark all as read**, **Archive all**, and **Move all to Trash**
+  (permanent delete inside Trash). Both go through the existing action paths, so
+  the unarchived warning and the delete confirmation still apply.
+- A **By address / By site** menu beside Group switches the key: site mode folds
+  every address at one domain into one group with a small registrable-domain
+  approximation (`newsletter.trip.com` → `trip.com`, `a.b.co.uk` → `b.co.uk`).
+- Group headers can be dragged by their grip to reorder the groups. The order is
+  stored per account/folder (and per Priority section) in `localStorage`; plain
+  rows and the members inside each group keep their positions, and the order
+  never leaves the frontend.
+
+### 2026-11-30 — Opening a message marks it read
+
+- Opening a message now marks it read, as Gmail does. `InboxView` watches the
+  selected id, sends one `read` action through `useMessageAction` (optimistic
+  cache update, provider call in the background), and remembers that id so a
+  manual "mark as unread" on the open message is not undone by the next render.
+  The unread dot, the tab count, the Unread tab's red state, and the sidebar
+  badge all update without a manual Refresh.
+- The message being read stays in the Unread list while it is open, so the
+  reading pane does not vanish the instant it is opened; it leaves the list when
+  it is closed. `All mail` still contains read and unread rows, exactly as
+  Gmail's All mail does, so a message is not duplicated — the two tabs are views
+  over one list.
+
+### 2026-11-30 — List toolbar and unread tab legibility
+
+- The **Inbox type** and **Sort** menus were the smallest controls in the list
+  toolbar: their label is now 12px in a 30px target with 16px icons (14px
+  chevrons). The narrow-column rule still hides the Inbox type label first.
+- The tab counts grew from 9px to 11px semibold, and the folder count beside
+  the title is now 11px semibold too. The **Unread** tab turns red
+  (`--destructive` label and count on `--destructive-soft`) whenever its count
+  is above zero, so unread work is visible without opening the tab. At zero it
+  stays muted.
 
 ### 2026-11-30 — Reading toolbar legibility
 

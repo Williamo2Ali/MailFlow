@@ -197,6 +197,18 @@ pub struct AttachmentInfo {
     pub size: u64,
 }
 
+/// A finished, sanitized preview of one attachment.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentPreview {
+    /// "image" | "pdf" | "text" | "markdown" | "office" | "archive" | "blocked" | "unsupported"
+    pub kind: String,
+    /// A complete HTML document, safe to put in a sandboxed iframe.
+    pub html: String,
+    /// A short human note (e.g. "Showing the first 30 of 120 pages."), if any.
+    pub note: Option<String>,
+}
+
 /// What the composer needs to reopen a draft.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -205,6 +217,12 @@ pub struct DraftDetails {
     pub to: String,
     pub cc: String,
     pub bcc: String,
+    /// Plain-text body, so a draft always opens with its words even when the
+    /// cached row is stale.
+    pub body: String,
+    /// Sanitized rich text, so the editor reopens with the draft's formatting.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub body_html: String,
 }
 
 /// The result of saving a draft, so the composer can keep updating the same one.
@@ -418,4 +436,19 @@ pub struct SendReport {
     pub bounce_message_id: String,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// What the person chose about native Windows notifications.
+///
+/// The values live in the working database, not in React, because Rust decides
+/// whether a sync may show a toast.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationSettings {
+    pub desktop: bool,
+    pub preview: bool,
+    /// "inbox_spam" | "inbox" | "spam"
+    pub scope: String,
+    /// Whether MailFlow checks Inbox and Spam for new mail while idle.
+    pub background: bool,
 }
