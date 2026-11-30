@@ -479,11 +479,13 @@ impl Database {
         folder: &str,
     ) -> Result<Option<DateTime<Utc>>, AppError> {
         let connection = self.connection.lock()?;
-        let value: Option<String> = connection.query_row(
-            "SELECT last_sync_at FROM folder_state WHERE account_id = ?1 AND folder = ?2",
-            params![account_id, folder],
-            |row| row.get(0),
-        )?;
+        let value: Option<String> = connection
+            .query_row(
+                "SELECT last_sync_at FROM folder_state WHERE account_id = ?1 AND folder = ?2",
+                params![account_id, folder],
+                |row| row.get(0),
+            )
+            .optional()?;
 
         Ok(value
             .and_then(|text| DateTime::parse_from_rfc3339(&text).ok())

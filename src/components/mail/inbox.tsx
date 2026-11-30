@@ -91,6 +91,8 @@ import { fileBadge, fileLabel, folderTag, formatReportTime, formatSize } from ".
 import { INBOX_TYPES } from "./inbox-types";
 import { MessageBody } from "./message-body";
 import { usePreferences } from "./preferences";
+import { RowActions } from "./row-actions.tsx";
+import { rowActionsFor, type RowActionId } from "./row-actions";
 
 const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
@@ -316,14 +318,18 @@ export function InboxView() {
     }
 
     messageAction.mutate({ messageIds: ids, action });
-    if (action === "trash" || action === "archive") setSelectedId(null);
+    if (action === "trash" || action === "archive") {
+      // Only the affected message may close; a row action on message B must
+      // never take message A out of the reading pane.
+      setSelectedId((current) => (current && ids.includes(current) ? null : current));
+    }
     return true;
   }
 
   /** Trashes the pending selection without archiving it first. */
   function trashAnyway(ids: string[]) {
     messageAction.mutate({ messageIds: ids, action: "trash" });
-    setSelectedId(null);
+    setSelectedId((current) => (current && ids.includes(current) ? null : current));
     setCheckedIds([]);
     setSelectionMode(false);
     setTrashWarning(null);
@@ -389,6 +395,28 @@ export function InboxView() {
     }
   }
 
+  /**
+   * A missing Gmail permission needs a fresh consent, so the toast carries the
+   * reconnect action instead of leaving the person to hunt for it.
+   */
+  function reportDeleteError(error: unknown) {
+    const text = error instanceof Error ? error.message : String(error);
+    if (/missing the Gmail permission|keep every permission checked/i.test(text)) {
+      toast.error(text, {
+        action: {
+          label: "Reconnect",
+          onClick: () => {
+            void reconnect.reconnect(account).then((ok) => {
+              if (ok) toast.success("Account reconnected. Try Empty Trash again.");
+            });
+          },
+        },
+      });
+      return;
+    }
+    toast.error(text);
+  }
+
   /** Removes the confirmed rows from the provider and the cache for good. */
   function deletePermanently(ids: string[]) {
     deleteForever.mutate(ids, {
@@ -410,7 +438,7 @@ export function InboxView() {
         }
       },
       onError: (error) => {
-        toast.error(error instanceof Error ? error.message : String(error));
+        reportDeleteError(error);
       },
     });
   }
@@ -434,7 +462,7 @@ export function InboxView() {
         }
       },
       onError: (error) => {
-        toast.error(error instanceof Error ? error.message : String(error));
+        reportDeleteError(error);
       },
     });
   }
@@ -445,6 +473,34 @@ export function InboxView() {
 
   function toggleImportant(message: MailMessage) {
     applyAction([message.id], message.important ? "unimportant" : "important");
+  }
+
+  /**
+   * One hover-bar button. It always goes through the same paths as the reading
+   * pane and the bulk toolbar, so the unarchived warning and the permanent
+   * delete confirmation keep working.
+   */
+  function runRowAction(message: MailMessage, id: RowActionId) {
+    switch (id) {
+      case "archive":
+        applyAction([message.id], "archive");
+        break;
+      case "delete":
+        deleteMessages([message.id]);
+        break;
+      case "toggleRead":
+        applyAction([message.id], message.unread ? "read" : "unread");
+        break;
+      case "toggleImportant":
+        toggleImportant(message);
+        break;
+      case "toggleStar":
+        toggleStar(message);
+        break;
+      case "backup":
+        archive.backupMessages.mutate([message.id]);
+        break;
+    }
   }
 
   function toggleChecked(id: string) {
@@ -479,7 +535,7 @@ export function InboxView() {
         className={`email-row${m.unread ? " unread" : ""}${selectedId === m.id ? " selected" : ""}${checkedIds.includes(m.id) ? " checked" : ""}`}
         role="button"
         tabIndex={0}
-        aria-label={`${m.sender}: ${m.subject}`}
+        aria-label={`${m.sender}: ${m.subject}${m.starred ? ", starred" : ""}${m.important ? ", important" : ""}`}
         aria-current={selectedId === m.id ? "true" : undefined}
         onClick={() => selectMessage(m)}
         onKeyDown={(e) => {
@@ -499,11 +555,29 @@ export function InboxView() {
             onChange={() => toggleChecked(m.id)}
           />
         )}
-        <Avatar
-          name={m.initials}
-          {...(m.avatar ? { src: m.avatar } : {})}
-          {...(m.tone ? { tone: m.tone } : {})}
-        />
+        <div className="email-row-avatar">
+          <Avatar
+            name={m.initials}
+            {...(m.avatar ? { src: m.avatar } : {})}
+            {...(m.tone ? { tone: m.tone } : {})}
+          />
+          {(m.starred || m.important) && (
+            <span
+              className="row-flags"
+              aria-hidden="true"
+              title={
+                m.starred && m.important
+                  ? "Starred and important"
+                  : m.starred
+                    ? "Starred"
+                    : "Important"
+              }
+            >
+              {m.starred && <Star />}
+              {m.important && <Flame />}
+            </span>
+          )}
+        </div>
         <div className="email-row-content">
           <div className="email-row-top">
             <span className="sender-name">
@@ -527,29 +601,21 @@ export function InboxView() {
               )}
               {report && <SendStatePill report={report} />}
               {m.attachment && <Paperclip size={12} aria-label="Has attachment" />}
-              <IconButton
-                label={`${m.starred ? "Unstar" : "Star"} email from ${m.sender}`}
-                className={m.starred ? "starred" : ""}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleStar(m);
-                }}
-              >
-                <Star />
-              </IconButton>
-              <IconButton
-                label={`${m.important ? "Unmark" : "Mark"} email from ${m.sender} as important`}
-                className={m.important ? "important" : ""}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleImportant(m);
-                }}
-              >
-                <Flame />
-              </IconButton>
             </div>
           </div>
         </div>
+        {!selectionMode && (
+          <RowActions
+            actions={rowActionsFor(m, {
+              archiveAvailable,
+              archiveRunning,
+              archivedAt: archivedAtById.get(m.id),
+              formatTime: formatReportTime,
+            })}
+            ownerLabel={`${m.sender}: ${m.subject}`}
+            onRun={(id) => runRowAction(m, id)}
+          />
+        )}
       </article>
     );
   }

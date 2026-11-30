@@ -1074,6 +1074,27 @@ body.resizing-sidebar .app-sidebar {
   width: 34px;
   height: 34px;
 }
+/* The avatar column has spare height; the resting star/flame indicators sit
+   under the picture and appear only when the message is starred or important.
+   The hover bar still carries the same two actions. */
+.email-row-avatar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.row-flags {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--favorite);
+}
+.row-flags svg {
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
+}
 .email-row-content {
   flex: 1;
   min-width: 0;
@@ -1164,6 +1185,55 @@ body.resizing-sidebar .app-sidebar {
 }
 .important svg {
   fill: currentColor;
+}
+/* The hover bar sits over the row's own time, like Gmail's. Its surface is
+   the same white as the header, so the toolbar's --secondary hover fill is
+   visible (on a hovered row, --sidebar is almost the same colour). It is
+   display:none until the row is hovered or holds focus, so its buttons never
+   enter the Tab order by themselves. */
+.row-actions {
+  display: none;
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  z-index: 2;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+}
+.row-actions .icon-button {
+  width: 26px;
+  height: 26px;
+}
+.row-actions svg {
+  width: 16px;
+  height: 16px;
+}
+/* The same hover the Settings shortcut shows: a --secondary fill. The icon
+   keeps its muted colour, as it does there. */
+.row-actions .icon-button:hover {
+  background: var(--secondary);
+}
+.row-actions .starred,
+.row-actions .important {
+  color: var(--favorite);
+}
+.row-actions .starred svg,
+.row-actions .important svg {
+  fill: currentColor;
+}
+.row-actions-divider {
+  margin: 0 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .email-row:hover .row-actions,
+  .email-row:focus-within .row-actions {
+    display: flex;
+  }
 }
 .archive-badge {
   display: inline-flex;
@@ -1298,15 +1368,25 @@ body.resizing-sidebar .app-sidebar {
 .reading-position {
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 10px;
+  gap: 10px;
+  font-size: 11px;
   color: var(--muted-foreground);
   flex-shrink: 0;
   white-space: nowrap;
 }
 .reading-position > span {
-  margin-right: 4px;
+  margin-right: 6px;
   white-space: nowrap;
+}
+/* The position count and the navigation controls were a step smaller than the
+   action icons beside them; they are metadata, but they still need to read. */
+.reading-position .icon-button {
+  width: 32px;
+  height: 32px;
+}
+.reading-position .icon-button svg {
+  width: 18px;
+  height: 18px;
 }
 /* Narrow reading pane: tighten the toolbar before anything can collide. */
 @container (max-width: 640px) {

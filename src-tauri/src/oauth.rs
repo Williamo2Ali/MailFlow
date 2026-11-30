@@ -22,11 +22,14 @@ const KEYRING_SERVICE: &str = "mailflow";
 
 /// Scopes requested for every Google account.
 ///
-/// `gmail.modify` covers reading, labels, and drafts; `gmail.send` covers
-/// sending. `openid email` identifies the account without profile access.
+/// `gmail.modify` covers reading, labels, and drafts, and `gmail.send` covers
+/// sending. `https://mail.google.com/` is the only scope that allows permanent
+/// deletion (`messages.delete` / `messages.batchDelete`), which Empty Trash
+/// needs; `gmail.modify` stops at the recoverable Trash folder.
 pub const SCOPES: &str = "openid email \
     https://www.googleapis.com/auth/gmail.modify \
-    https://www.googleapis.com/auth/gmail.send";
+    https://www.googleapis.com/auth/gmail.send \
+    https://mail.google.com/";
 
 /// The OAuth client downloaded from Google Cloud Console.
 #[derive(Debug, Clone)]
@@ -698,10 +701,25 @@ pub struct TokenResponse {
 }
 
 /// The scopes MailFlow cannot work without.
-pub const REQUIRED_SCOPES: [&str; 2] = [
+pub const REQUIRED_SCOPES: [&str; 3] = [
     "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/gmail.send",
+    "https://mail.google.com/",
 ];
+
+/// The scope that already implies every narrower Gmail scope.
+const FULL_GMAIL_SCOPE: &str = "https://mail.google.com/";
+
+fn grants(granted: &[&str], required: &str) -> bool {
+    if granted.contains(&required) {
+        return true;
+    }
+
+    // Google may answer with the full-mail scope alone; it already covers
+    // reading, sending, and permanent deletion.
+    required.starts_with("https://www.googleapis.com/auth/gmail.")
+        && granted.contains(&FULL_GMAIL_SCOPE)
+}
 
 /// Returns the required scopes Google did not grant.
 ///
@@ -713,10 +731,11 @@ pub fn missing_scopes(granted: Option<&str>) -> Vec<&'static str> {
         // No scope list means Google said nothing; do not invent a failure.
         return Vec::new();
     };
+    let granted: Vec<&str> = granted.split_whitespace().collect();
 
     REQUIRED_SCOPES
         .into_iter()
-        .filter(|required| !granted.split_whitespace().any(|value| value == *required))
+        .filter(|required| !grants(&granted, required))
         .collect()
 }
 
@@ -876,7 +895,14 @@ mod tests {
             "openid https://www.googleapis.com/auth/userinfo.email",
         ));
 
-        assert_eq!(missing.len(), 2);
+        assert_eq!(missing.len(), 3);
+    }
+
+    #[test]
+    fn the_full_mail_scope_covers_the_narrower_gmail_scopes() {
+        let granted = "openid email https://mail.google.com/";
+
+        assert!(missing_scopes(Some(granted)).is_empty());
     }
 
     #[test]

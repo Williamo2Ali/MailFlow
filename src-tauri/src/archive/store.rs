@@ -1346,7 +1346,7 @@ mod tests {
         {
             let mut connection = store.connection();
             let transaction = connection.transaction().unwrap();
-            let mut add = |account: &str, id: &str, folder: &str, subject: &str, archived: &str| {
+            let add = |account: &str, id: &str, folder: &str, subject: &str, archived: &str| {
                 let row = NewMessage {
                     account_id: account,
                     provider_id: id,

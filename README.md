@@ -78,6 +78,8 @@ src/
     preferences.tsx       Sidebar geometry, text sizes, inbox type, accounts view,
                           link settings (localStorage)
     inbox-types.ts        The "Inbox type" values and their menu copy
+    row-actions.ts        Which hover buttons each message folder gets
+    row-actions.tsx       The row hover bar (icons and buttons only)
     mail-primitives.tsx   IconButton, Avatar, provider icon, brand mark
     titlebar.tsx          Custom window frame (desktop only)
     mail-data.ts          Bundled sample accounts and messages
@@ -157,8 +159,10 @@ compiler errors rather than an out-of-memory message.
 
 1. Create an OAuth client of type **Desktop app**.
 2. Enable the **Gmail API**.
-3. Add `openid email`, `gmail.modify`, and `gmail.send` under
-   **Google Auth Platform → Data access**.
+3. Add `openid email`, `gmail.modify`, `gmail.send`, and
+   `https://mail.google.com/` under **Google Auth Platform → Data access**.
+   The full-mail scope is what allows permanent deletion; without it Empty
+   Trash answers 403 even though reading and sending work.
 4. Put the client JSON in `src-tauri/oauth-client.json` (gitignored), or set
    `MAILFLOW_OAUTH_CLIENT` to inline JSON or a path.
 5. If the app is still in **Testing** mode, add every Gmail address you want to
@@ -300,6 +304,22 @@ Microsoft desktop apps are public clients: no client secret is read or stored.
 - Tabs: "All mail" and "Unread" (the unread tab shows a count).
 - "Load more" appends the next Gmail page; it is hidden while searching or
   when Gmail has no further pages.
+- **Row hover actions.** Pointing at a row (or tabbing to it) shows a small
+  toolbar over the row's time, with the actions that fit the message's own
+  folder. Inbox: archive, delete, read/unread, important, star, back up.
+  Archive drops archive; Spam keeps delete, read/unread, and back up; Sent keeps
+  delete, star, and back up; Drafts has delete only; Trash shows **Delete
+  permanently** and back up. Each button acts on that one message without
+  opening it or changing the selection, and it uses the same paths as the
+  reading pane, so the unarchived warning and the Trash confirmation still
+  apply. The bar exists only for a mouse (`hover: hover` and `pointer: fine`)
+  and disappears in selection mode. The row itself no longer draws the small
+  star and flame buttons at its bottom; the bar is the only place in the list
+  where they appear, so the resting row stays quieter. The star and flame are
+  gold only while the message is actually starred or important; an inactive
+  button keeps the normal muted icon colour. A starred or important message
+  also shows a small gold star/flame under its avatar, so the state is visible
+  without hovering; the bar remains the place where it is changed.
 
 ### 4.3 Reading pane
 
@@ -424,6 +444,9 @@ Microsoft desktop apps are public clients: no client secret is read or stored.
   while an archive is available, so a missing archive never slows a delete.
 - Checkbox appearance is inverted from the default: a white box with a green
   tick (`.mail-check`), drawn identically for the master and the rows.
+- The row hover bar is separate from this toolbar: it always acts on one
+  message and is not rendered while selection mode is on, so "this row" and
+  "the selected rows" never mix.
 
 ### 4.8 Notifications and unread styling
 
@@ -729,12 +752,16 @@ reported as unavailable instead of being rebuilt empty.
 ### Scopes
 
 `openid email`, `https://www.googleapis.com/auth/gmail.modify`,
-`https://www.googleapis.com/auth/gmail.send`.
+`https://www.googleapis.com/auth/gmail.send`, and
+`https://mail.google.com/`.
 
 They must also be listed under Google Auth Platform → Data access, or Google
-answers `invalid_scope`. If the consent screen returns without `gmail.modify`
-or `gmail.send`, `missing_scopes()` turns the half-success into a readable
-error instead of storing an account that cannot read mail.
+answers `invalid_scope`. `gmail.modify` explicitly does not allow immediate or
+permanent deletion, so `https://mail.google.com/` is the scope behind Empty
+Trash and the permanent delete. `missing_scopes()` treats the full-mail scope as
+covering the narrower Gmail scopes, because Google may report only the broader
+one; a consent that grants no Gmail scope at all is refused instead of storing
+an account that cannot read mail.
 
 ### Token storage
 
@@ -987,6 +1014,9 @@ Not implemented yet, and intentionally absent:
 - Attachment preview inside the app (download and save work).
 - Packaging and installer.
 - Automatic backups after sync.
+- Row hover actions on touch or coarse-pointer screens; the bar is mouse-only.
+- Undo after archive or delete from the hover bar (a delete goes to Trash).
+- Hover actions on **Local archive** rows, where the actions would mean something different.
 - macOS and Linux builds — the current target is **Windows 10/11 only**.
 
 ---
@@ -1026,6 +1056,58 @@ Not implemented yet, and intentionally absent:
 ---
 
 ## 14. Change log
+
+### 2026-11-30 — Reading toolbar legibility
+
+- The reading pane's position count ("27 of 27"), previous/next arrows, and the
+  close/expand controls were a step smaller than the action icons beside them.
+  The count is now 11px and those buttons use 18px icons in 32px targets, so
+  they read clearly without competing with the message tools. The narrow-pane
+  rule still drops the count first.
+
+### 2026-11-30 — Row hover actions
+
+- Every message row now shows a small toolbar on hover (or when it holds
+  keyboard focus): archive, delete, read/unread, important, star, and back up,
+  chosen by the message's own folder. Archive, Spam, Sent, Drafts, and Trash
+  each get only the actions that make sense there, and Trash's delete is
+  **Delete permanently** behind the existing confirmation.
+- The matrix and labels live in `row-actions.ts` with unit tests;
+  `row-actions.tsx` only draws the buttons. The bar is CSS-only (`display:none`
+  until `:hover`/`:focus-within`, pointer-fine only) and is not rendered in
+  selection mode, so moving the mouse never re-renders `InboxView`.
+- Hover buttons reuse `applyAction`/`deleteMessages`, so the unarchived-delete
+  warning, the Trash confirmation, and the backup state all behave exactly as
+  in the reading pane. Clicking one never opens the message.
+- Fixed `applyAction` and `trashAnyway`: archiving or deleting one row used to
+  clear `selectedId` unconditionally, so acting on message B closed the open
+  message A. The selection is now cleared only when the open message is among
+  the affected ids.
+- The small star and flame buttons at the bottom of the row were removed: the
+  bar is now the only place in the list where they appear, and its surface is
+  the same white as the header so the standard `--secondary` hover fill stays
+  visible (a hovered row's `--sidebar` was too close to it). The gold colour is
+  now conditional: an inactive star or flame stays muted, and only a starred or
+  important message shows the `--favorite` icon. At rest, the same two states
+  appear as small gold indicators under the avatar (the avatar column has the
+  spare height), and the row's accessible name now says ", starred" or
+  ", important". Without hover the row is otherwise unchanged.
+
+### 2026-11-29 — Trash sync and the permanent-delete permission
+
+- Fixed `Database::last_sync`: it used `query_row` without `.optional()`, so the
+  **first** sync of any folder with no `folder_state` row (Trash, Sent, Spam,
+  Drafts, Archive) failed with "The local database is unavailable: Query
+  returned no rows" and stored that as the account's sync error. A missing row
+  now means "never synced", which is what the throttle expects.
+- Gmail's permanent delete needs `https://mail.google.com/`; `gmail.modify`
+  explicitly excludes immediate and permanent deletion, which is why Empty
+  Trash answered 403. That scope is now requested and required next to
+  `gmail.modify`/`gmail.send`, and `missing_scopes()` accepts the full-mail
+  scope as covering the narrower ones. Existing accounts must reconnect once
+  after the scope is added under Google Auth Platform → Data access.
+- The permanent-delete and Empty Trash errors now offer a **Reconnect** action
+  in the toast when the provider reports a missing permission.
 
 ### 2026-11-29 — Empty Trash, permanent delete, and no ghosts in Important
 
