@@ -26,6 +26,7 @@ function mail(overrides: Partial<Mail> = {}): Mail {
     unread: false,
     starred: false,
     important: false,
+    blocked: false,
     attachment: false,
     labelIds: [],
     folder: "inbox",

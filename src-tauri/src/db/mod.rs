@@ -7,7 +7,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::AppError;
 use crate::models::{
-    Account, AttachmentMeta, Label, Mail, MailLink, NotificationSettings, SendReport, Unsubscribe,
+    Account, AttachmentMeta, BlockedSender, Label, Mail, MailLink, NotificationSettings, SendReport,
+    Unsubscribe,
 };
 use crate::providers;
 use crate::providers::FetchedMessage;
@@ -114,6 +115,7 @@ struct MessageRow {
     is_read: bool,
     is_starred: bool,
     is_important: bool,
+    blocked: bool,
     has_attachments: bool,
     label: Option<String>,
     folder: String,
@@ -1039,6 +1041,150 @@ impl Database {
         Ok(true)
     }
 
+    /// Adds one rule and recomputes the flag for the account's cached mail.
+    ///
+    /// The rule is written first and the message flags second, in the same
+    /// transaction: the rule is the source of truth, and a failed provider move
+    /// must never lose it.
+    pub fn add_blocked_sender(
+        &self,
+        account_id: &str,
+        kind: &str,
+        pattern: &str,
+        now: &str,
+    ) -> Result<String, AppError> {
+        let mut connection = self.connection.lock()?;
+        let transaction = connection.transaction()?;
+        let id = format!("{account_id}:{kind}:{pattern}");
+        transaction.execute(
+            "INSERT OR IGNORE INTO blocked_senders (id, account_id, kind, pattern, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, account_id, kind, pattern, now],
+        )?;
+        apply_blocks_tx(&transaction, account_id)?;
+        transaction.commit()?;
+
+        Ok(id)
+    }
+
+    /// Removes one rule. Mail already in Spam stays there on purpose.
+    pub fn remove_blocked_sender(&self, id: &str) -> Result<bool, AppError> {
+        let mut connection = self.connection.lock()?;
+        let transaction = connection.transaction()?;
+        let account_id: Option<String> = transaction
+            .query_row(
+                "SELECT account_id FROM blocked_senders WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        let Some(account_id) = account_id else {
+            return Ok(false);
+        };
+
+        transaction.execute("DELETE FROM blocked_senders WHERE id = ?1", params![id])?;
+        apply_blocks_tx(&transaction, &account_id)?;
+        transaction.commit()?;
+
+        Ok(true)
+    }
+
+    /// Every rule of one account, or of every account when `account_id` is
+    /// `None` or `"all"`.
+    pub fn list_blocked_senders(
+        &self,
+        account_id: Option<&str>,
+    ) -> Result<Vec<BlockedSender>, AppError> {
+        let account_id = account_id.filter(|value| *value != "all");
+        let connection = self.connection.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, account_id, kind, pattern, created_at
+             FROM blocked_senders
+             WHERE (?1 IS NULL OR account_id = ?1)
+             ORDER BY created_at DESC, id ASC",
+        )?;
+
+        let rows = statement.query_map([account_id], |row| {
+            Ok(BlockedSender {
+                id: row.get(0)?,
+                account_id: row.get(1)?,
+                kind: row.get(2)?,
+                pattern: row.get(3)?,
+                created_at: row.get(4)?,
+            })
+        })?;
+
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// How many cached messages the account's rules currently hide.
+    pub fn blocked_total(&self, account_id: &str) -> Result<usize, AppError> {
+        let connection = self.connection.lock()?;
+        let count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM messages WHERE account_id = ?1 AND blocked = 1",
+            params![account_id],
+            |row| row.get(0),
+        )?;
+
+        Ok(count.max(0) as usize)
+    }
+
+    /// Blocked mail that is still sitting in the Inbox on the provider.
+    ///
+    /// Returns `(message_id, provider_id)` pairs, oldest first, so a sweep can
+    /// empty the Inbox in a stable order without another lookup.
+    pub fn blocked_inbox_targets(
+        &self,
+        account_id: &str,
+    ) -> Result<Vec<(String, String)>, AppError> {
+        let connection = self.connection.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id FROM messages
+             WHERE account_id = ?1 AND blocked = 1 AND folder = 'inbox'
+             ORDER BY received_at ASC, id ASC",
+        )?;
+        let rows = statement.query_map(params![account_id], |row| row.get::<_, String>(0))?;
+
+        let mut targets = Vec::new();
+        for row in rows {
+            let message_id = row?;
+            if let Some((_, provider_id)) = split_target(&message_id) {
+                targets.push((message_id, provider_id));
+            }
+        }
+
+        Ok(targets)
+    }
+
+    /// Which of these message ids the account's rules currently hide.
+    ///
+    /// Call this after the page is stored: the flag is written by the same
+    /// transaction as the message, so it is the one answer both the list and the
+    /// notification path use.
+    pub fn blocked_among(
+        &self,
+        account_id: &str,
+        message_ids: &[String],
+    ) -> Result<HashSet<String>, AppError> {
+        if message_ids.is_empty() {
+            return Ok(HashSet::new());
+        }
+
+        let connection = self.connection.lock()?;
+        let marks = vec!["?"; message_ids.len()].join(",");
+        let sql = format!(
+            "SELECT id FROM messages
+             WHERE account_id = ?1 AND blocked = 1 AND id IN ({marks})"
+        );
+        let mut statement = connection.prepare(&sql)?;
+        let mut values: Vec<&dyn rusqlite::ToSql> = vec![&account_id];
+        values.extend(message_ids.iter().map(|id| id as &dyn rusqlite::ToSql));
+        let rows = statement.query_map(values.as_slice(), |row| row.get::<_, String>(0))?;
+
+        Ok(rows.collect::<Result<HashSet<_>, _>>()?)
+    }
+
     /// The folder a cached message currently sits in.
     pub fn message_folder(&self, message_id: &str) -> Result<Option<String>, AppError> {
         let connection = self.connection.lock()?;
@@ -1228,6 +1374,7 @@ impl Database {
                     is_read,
                     is_starred,
                     is_important,
+                    blocked,
                     has_attachments,
                     label,
                     folder,
@@ -1257,14 +1404,15 @@ impl Database {
                 is_read: row.get(11)?,
                 is_starred: row.get(12)?,
                 is_important: row.get(13)?,
-                has_attachments: row.get(14)?,
-                label: row.get(15)?,
-                folder: row.get(16)?,
-                body: row.get(17)?,
-                body_html: row.get(18)?,
-                label_ids: row.get(19)?,
-                links: row.get(20)?,
-                unsubscribe: row.get(21)?,
+                blocked: row.get::<_, i64>(14)? != 0,
+                has_attachments: row.get(15)?,
+                label: row.get(16)?,
+                folder: row.get(17)?,
+                body: row.get(18)?,
+                body_html: row.get(19)?,
+                label_ids: row.get(20)?,
+                links: row.get(21)?,
+                unsubscribe: row.get(22)?,
             })
         })?;
 
@@ -1286,6 +1434,7 @@ impl Database {
                 unread: !row.is_read,
                 starred: row.is_starred,
                 important: row.is_important,
+                blocked: row.blocked,
                 attachment: row.has_attachments,
                 attachments: Vec::new(),
                 label: row.label,
@@ -1562,6 +1711,44 @@ fn insert_label(
     Ok(())
 }
 
+/// The one definition of "this sender is blocked".
+///
+/// Every query uses it, so the rule can never mean two things. `instr()` finds
+/// the first `@`, matching `blocked::domain_of`, and the `instr(...) > 0` guard
+/// keeps an address with no `@` from matching a domain by accident. Patterns are
+/// stored lowercase by `add_blocked_sender`.
+const BLOCKED_MATCH: &str = "EXISTS (
+    SELECT 1 FROM blocked_senders b
+     WHERE b.account_id = messages.account_id
+       AND ((b.kind = 'address' AND lower(messages.sender_addr) = b.pattern)
+         OR (b.kind = 'domain'
+             AND instr(messages.sender_addr, '@') > 0
+             AND lower(substr(messages.sender_addr, instr(messages.sender_addr, '@') + 1)) = b.pattern)))";
+
+/// Recomputes `blocked` for one account, touching only the rows that change.
+///
+/// Runs inside the writer's transaction, after the page is stored: `INSERT OR
+/// REPLACE` resets every column it does not name, so this must follow it.
+/// Sent and drafts are never blocked.
+fn apply_blocks_tx(
+    transaction: &rusqlite::Transaction<'_>,
+    account_id: &str,
+) -> Result<(), AppError> {
+    transaction.execute(
+        &format!(
+            "UPDATE messages
+                SET blocked = CASE WHEN {m} THEN 1 ELSE 0 END
+              WHERE account_id = ?1
+                AND folder NOT IN ('sent', 'drafts')
+                AND blocked <> CASE WHEN {m} THEN 1 ELSE 0 END",
+            m = BLOCKED_MATCH
+        ),
+        params![account_id],
+    )?;
+
+    Ok(())
+}
+
 /// Recomputes the inbox unread badge after a message changed state.
 fn refresh_unread(
     transaction: &rusqlite::Transaction<'_>,
@@ -1569,7 +1756,7 @@ fn refresh_unread(
 ) -> Result<(), AppError> {
     let unread: i64 = transaction.query_row(
         "SELECT COUNT(*) FROM messages
-         WHERE account_id = ?1 AND folder = 'inbox' AND is_read = 0",
+         WHERE account_id = ?1 AND folder = 'inbox' AND is_read = 0 AND blocked = 0",
         params![account_id],
         |row| row.get(0),
     )?;
@@ -1637,6 +1824,10 @@ fn store_folder_messages(
         )?;
         store_attachments(transaction, &message_id, message)?;
     }
+
+    // INSERT OR REPLACE reset `blocked` on every row above, so the flags are
+    // recomputed here, inside the same transaction, for any writer.
+    apply_blocks_tx(transaction, account_id)?;
 
     Ok(())
 }
@@ -1718,7 +1909,7 @@ fn finish_folder(
     if folder == "inbox" {
         let unread: i64 = transaction.query_row(
             "SELECT COUNT(*) FROM messages
-             WHERE account_id = ?1 AND folder = 'inbox' AND is_read = 0",
+             WHERE account_id = ?1 AND folder = 'inbox' AND is_read = 0 AND blocked = 0",
             params![account_id],
             |row| row.get(0),
         )?;
@@ -2613,5 +2804,141 @@ mod tests {
             .unnotified_messages(&["acc_gmail:new".to_string(), "acc_gmail:old".to_string()])
             .expect("read pending");
         assert_eq!(remaining, vec!["acc_gmail:old".to_string()]);
+    }
+
+    /// One account with four Inbox rows covering the matching rules.
+    fn blocked_fixture() -> (Database, Account) {
+        let database = in_memory();
+        let account = database
+            .upsert_oauth_account("google_block", "google", "me@gmail.com", "Me")
+            .expect("upsert account");
+
+        let mut exact = fetched("exact", true);
+        exact.address = "trip@trip.com".into();
+        let mut subdomain = fetched("sub", true);
+        subdomain.address = "alert@mail.trip.com".into();
+        let mut other = fetched("other", true);
+        other.address = "sara@example.com".into();
+        let mut no_at = fetched("no-at", true);
+        no_at.address = "bademail".into();
+
+        database
+            .replace_folder(&account.id, "inbox", &[exact, subdomain, other, no_at], None)
+            .expect("inbox page");
+
+        let mut sent = fetched("sent-trip", false);
+        sent.address = "trip@trip.com".into();
+        sent.folder = "sent".into();
+        database
+            .replace_folder(&account.id, "sent", &[sent], None)
+            .expect("sent page");
+
+        (database, account)
+    }
+
+    #[test]
+    fn a_domain_rule_hides_only_that_domain_and_survives_a_refresh() {
+        let (database, account) = blocked_fixture();
+
+        database
+            .add_blocked_sender(&account.id, "domain", "trip.com", "2026-12-01T00:00:00Z")
+            .expect("add rule");
+
+        let message = stored(&database, "google_block:exact");
+        assert!(message.blocked);
+        // A subdomain is not the same domain, and a sender with no `@` must not
+        // match a domain rule.
+        assert!(!stored(&database, "google_block:sub").blocked);
+        assert!(!stored(&database, "google_block:no-at").blocked);
+        assert!(!stored(&database, "google_block:other").blocked);
+        // Sent mail is never hidden.
+        assert!(!stored(&database, "google_block:sent-trip").blocked);
+
+        // INSERT OR REPLACE resets every named column; the flag must come back.
+        database
+            .replace_folder(
+                &account.id,
+                "inbox",
+                &[{
+                    let mut message = fetched("exact", true);
+                    message.address = "trip@trip.com".into();
+                    message
+                }],
+                None,
+            )
+            .expect("refresh");
+        assert!(stored(&database, "google_block:exact").blocked);
+    }
+
+    #[test]
+    fn an_address_rule_hides_that_address_and_removal_restores_it() {
+        let (database, account) = blocked_fixture();
+
+        let rule = database
+            .add_blocked_sender(&account.id, "address", "trip@trip.com", "2026-12-01T00:00:00Z")
+            .expect("add rule");
+        assert!(stored(&database, "google_block:exact").blocked);
+        assert!(!stored(&database, "google_block:sub").blocked);
+        assert_eq!(database.blocked_total(&account.id).expect("count"), 1);
+
+        let targets = database
+            .blocked_inbox_targets(&account.id)
+            .expect("targets");
+        assert_eq!(
+            targets,
+            vec![("google_block:exact".to_string(), "exact".to_string())]
+        );
+
+        assert!(database.remove_blocked_sender(&rule).expect("remove"));
+        assert!(!stored(&database, "google_block:exact").blocked);
+        assert_eq!(database.blocked_total(&account.id).expect("count"), 0);
+        assert!(database
+            .blocked_inbox_targets(&account.id)
+            .expect("targets")
+            .is_empty());
+        assert!(!database.remove_blocked_sender(&rule).expect("gone"));
+    }
+
+    #[test]
+    fn blocked_among_reports_only_the_hidden_ids() {
+        let (database, account) = blocked_fixture();
+        database
+            .add_blocked_sender(&account.id, "domain", "trip.com", "2026-12-01T00:00:00Z")
+            .expect("add rule");
+
+        let found = database
+            .blocked_among(
+                &account.id,
+                &[
+                    "google_block:exact".to_string(),
+                    "google_block:other".to_string(),
+                ],
+            )
+            .expect("look up");
+        assert_eq!(
+            found,
+            std::collections::HashSet::from(["google_block:exact".to_string()])
+        );
+        assert!(database
+            .blocked_among(&account.id, &[])
+            .expect("empty")
+            .is_empty());
+    }
+
+    #[test]
+    fn switching_the_folder_does_not_hide_archived_mail_twice() {
+        // The flag is derived from the sender only, so a folder change keeps it.
+        let (database, account) = blocked_fixture();
+        database
+            .add_blocked_sender(&account.id, "address", "trip@trip.com", "2026-12-01T00:00:00Z")
+            .expect("add rule");
+
+        database
+            .apply_action("google_block:exact", "archive")
+            .expect("archive");
+
+        let message = stored(&database, "google_block:exact");
+        assert_eq!(message.folder, "archive");
+        assert!(message.blocked);
     }
 }

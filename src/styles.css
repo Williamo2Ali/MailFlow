@@ -627,6 +627,103 @@ body.resizing-sidebar .app-sidebar {
   color: var(--destructive);
   overflow-wrap: anywhere;
 }
+/* Blocked section: the header controls, the two-choice dialog, and its rule list.
+   Everything reuses the settings and dialog vocabulary instead of inventing a
+   second one. */
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.heading-actions .block-email-button {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+.heading-actions .block-manage-button {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.block-dialog-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.block-dialog-check input {
+  margin-top: 2px;
+}
+.block-dialog-check em {
+  color: var(--muted-foreground);
+  font-style: normal;
+}
+.block-dialog-note {
+  padding: 9px 11px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.block-dialog-note.error {
+  color: var(--destructive);
+  border-color: color-mix(in srgb, var(--destructive) 35%, var(--border));
+}
+.block-rule-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.block-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  font-size: 11px;
+  border-bottom: 1px solid var(--border);
+}
+.block-rule-row:last-child {
+  border-bottom: 0;
+}
+.block-rule-kind {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  border-radius: 4px;
+}
+.block-rule-kind.domain {
+  color: var(--muted-foreground);
+  background: var(--secondary);
+}
+.block-rule-pattern {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.block-rule-date {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.block-rule-empty {
+  min-height: 0;
+  padding: 18px 0;
+}
 .label-menu-empty {
   max-width: 180px;
   padding: 8px 10px;
@@ -1037,6 +1134,38 @@ body.resizing-sidebar .app-sidebar {
   cursor: pointer;
   outline-offset: -3px;
 }
+/* The same metrics as `.email-row`, so the list does not jump when mail arrives. */
+.email-skeleton-row {
+  display: flex;
+  gap: 12px;
+  min-height: 111px;
+  padding: 17px 20px 15px 22px;
+  border-bottom: 1px solid var(--border);
+}
+.email-skeleton-avatar {
+  width: 35px;
+  height: 35px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.email-skeleton-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.email-skeleton-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .email-skeleton .animate-pulse {
+    animation: none;
+  }
+}
 .email-row:hover {
   background: var(--sidebar);
 }
@@ -1207,6 +1336,13 @@ body.resizing-sidebar .app-sidebar {
 }
 .email-row.unread .sender-name {
   font-weight: 700;
+}
+/* A sent row names its recipient, so the list says which side of the message
+   it is looking at without repeating the owner's own name on every line. */
+.sender-to,
+.sender-more {
+  font-weight: 400;
+  color: var(--muted-foreground);
 }
 .unread-dot {
   width: 5px;

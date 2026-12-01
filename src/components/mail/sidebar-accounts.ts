@@ -18,9 +18,7 @@ export const SIDEBAR_ACCOUNT_LIMIT = 3;
 export function pinnedAccounts(accounts: Account[], pinned: string[]): Account[] {
   if (accounts.length <= SIDEBAR_ACCOUNT_LIMIT) return accounts;
 
-  const chosen = pinned.length
-    ? accounts.filter((account) => pinned.includes(account.id))
-    : [];
+  const chosen = pinned.length ? accounts.filter((account) => pinned.includes(account.id)) : [];
   // A stored list that matches no connected account (they were all removed)
   // falls back to the default instead of leaving the sidebar empty.
   const rows = chosen.length ? chosen : accounts.slice(0, SIDEBAR_ACCOUNT_LIMIT);

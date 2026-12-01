@@ -3,13 +3,17 @@ use chrono::Utc;
 use crate::db::{Database, StoredAccount};
 use crate::error::AppError;
 use crate::oauth;
-use crate::providers::{self, MailProvider, PageRequest};
+use crate::providers::{self, mailbox, MailProvider, PageRequest};
 use crate::session::Session;
 
 /// How long a cached snapshot stays fresh before another sync is allowed.
 const THROTTLE_SECONDS: i64 = 20;
 /// How many inbox messages one page holds.
 const PAGE_SIZE: u32 = 25;
+/// How many blocked messages one sweep moves before the next refresh finishes.
+const SWEEP_LIMIT: usize = 50;
+/// How many provider requests a sweep keeps in flight.
+const SWEEP_PARALLEL: usize = 4;
 
 /// What one refresh learned, for the caller that decides about toasts.
 ///
@@ -122,10 +126,28 @@ async fn sync_inner(
     database.mark_needs_reconnect(&account.id, false)?;
     database.mark_sync_error(&account.id, None)?;
 
+    // New mail from a blocked sender is pulled out of Inbox at the provider.
+    // Only Inbox holds what a sweep moves, and a failure here never fails the
+    // refresh: the flag is local, so the next sweep finishes the job.
+    if folder == "inbox" {
+        let _ = sweep_blocked(database, session, account).await;
+    }
+
+    // The page is stored (and `blocked` recomputed) before this runs, so the
+    // flag is the single answer for both the list and the toasts.
+    let unread_ids: Vec<String> = page
+        .messages
+        .iter()
+        .filter(|message| message.unread)
+        .map(|message| format!("{}:{}", account.id, message.provider_id))
+        .collect();
+    let hidden = database.blocked_among(&account.id, &unread_ids)?;
+
     let unread = page
         .messages
         .iter()
         .filter(|message| message.unread)
+        .filter(|message| !hidden.contains(&format!("{}:{}", account.id, message.provider_id)))
         .map(|message| UnreadMail {
             provider_id: message.provider_id.clone(),
             sender: message.sender.clone(),
@@ -134,6 +156,75 @@ async fn sync_inner(
         .collect();
 
     Ok(SyncReport { first_sync, unread })
+}
+
+/// What one sweep managed to move out of Inbox.
+#[derive(Debug, Default)]
+pub struct SweepOutcome {
+    /// Messages the provider accepted into Spam and the cache followed.
+    pub moved: usize,
+    /// Messages the provider or the cache refused; the next refresh retries.
+    pub failed: usize,
+    /// Messages still waiting, whether beyond this sweep's cap or failed.
+    pub pending: usize,
+}
+
+/// Moves blocked Inbox mail to Spam at the provider. Never fails the caller.
+///
+/// `pending` counts what is still in the Inbox afterwards, so the toast can
+/// say "30 more will move on the next refresh" instead of pretending the whole
+/// pile is gone.
+pub async fn sweep_blocked(
+    database: &Database,
+    session: &Session,
+    account: &StoredAccount,
+) -> SweepOutcome {
+    use futures::stream::{self, StreamExt};
+
+    let Ok(targets) = database.blocked_inbox_targets(&account.id) else {
+        return SweepOutcome::default();
+    };
+    if targets.is_empty() {
+        return SweepOutcome::default();
+    }
+
+    let Ok(token) = access_token(database, session, account).await else {
+        return SweepOutcome {
+            pending: targets.len(),
+            ..Default::default()
+        };
+    };
+
+    let http = &session.http;
+    let kind = account.kind.as_str();
+    let total = targets.len();
+    let batch: Vec<(String, String)> = targets.into_iter().take(SWEEP_LIMIT).collect();
+
+    let results = stream::iter(batch)
+        .map(|(message_id, provider_id)| {
+            let token = token.as_str();
+            async move {
+                mailbox::modify(http, token, kind, &provider_id, &["SPAM"], &["INBOX"])
+                    .await
+                    .map(|_| message_id)
+            }
+        })
+        .buffer_unordered(SWEEP_PARALLEL)
+        .collect::<Vec<_>>()
+        .await;
+
+    let mut outcome = SweepOutcome::default();
+    for result in results {
+        match result {
+            Ok(message_id) if database.apply_action(&message_id, "spam").is_ok() => {
+                outcome.moved += 1
+            }
+            _ => outcome.failed += 1,
+        }
+    }
+    outcome.pending = total.saturating_sub(outcome.moved);
+
+    outcome
 }
 
 /// Loads the next older page of one account's inbox.

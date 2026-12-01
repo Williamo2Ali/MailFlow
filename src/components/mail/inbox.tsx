@@ -6,6 +6,7 @@ import {
   ArrowDownWideNarrow,
   ArrowLeft,
   ArrowUp,
+  Ban,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -54,6 +55,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   useAccounts,
+  useBlockedSenders,
+  useBlockSender,
   useBrowsers,
   useDeleteMessagesForever,
   useDownloadAttachment,
@@ -64,12 +67,14 @@ import {
   useLoadMoreMessages,
   useMessageAction,
   useMessages,
+  useMessagesLoading,
   useOpenMessageLink,
   useRefreshMessages,
   useSaveMessageText,
   useSendMessage,
   useSendReports,
   useSetMessageLabel,
+  useUnblockSender,
   useUnsubscribe,
 } from "@/hooks/use-mail-data";
 import { useReconnect } from "@/hooks/use-reconnect";
@@ -84,6 +89,7 @@ import {
 import { isTauri } from "@/services";
 import type {
   AttachmentMeta,
+  BlockedSender,
   Label,
   Mail as MailMessage,
   MessageAction,
@@ -101,11 +107,16 @@ import {
   canPreview,
 } from "./attachment-utils";
 import { AttachmentPreviewDialog } from "./attachment-preview";
+import { BlockAddressDialog, BlockedManageDialog, BlockSenderDialog } from "./block-dialogs";
+import { domainOf } from "./block-pattern";
+import { EmailListSkeleton } from "./email-list-skeleton";
+import { refreshFolderFor } from "./folder-keys";
 import { INBOX_TYPES } from "./inbox-types";
 import { MessageBody } from "./message-body";
 import { usePreferences } from "./preferences";
 import { RowActions } from "./row-actions.tsx";
 import { rowActionsFor, type RowActionId } from "./row-actions";
+import { rowSender } from "./row-sender";
 import {
   anchorOf,
   groupBySender,
@@ -186,11 +197,15 @@ export function InboxView() {
   const labelProvider = labelFilter ? labelFilter.slice(labelFilter.indexOf(":") + 1) : null;
   // Trash is the only place where the delete control means "for good".
   const inTrash = folderKey === "trash" && !labelFilter;
-  // A label is a view over cached mail, not a Gmail folder to refresh.
-  const refreshFolder = labelFilter ? "inbox" : folderKey;
+  // Blocked is a view over Spam, not a provider folder of its own.
+  const isBlockedView = folderKey === "blocked" && !labelFilter;
+  // Blocked is a view over Spam, and a label is a view over Inbox; neither is a
+  // provider folder of its own, so the sidebar key cannot be synced as-is.
+  const refreshFolder = refreshFolderFor(folder);
   const accounts = useAccounts();
   const reconnect = useReconnect();
   const messages = useMessages(account, refreshFolder);
+  const loading = useMessagesLoading(account, refreshFolder);
   const hasMore = useHasMoreMessages(account, refreshFolder);
   const loadMore = useLoadMoreMessages(account, refreshFolder);
   const refresh = useRefreshMessages(account, refreshFolder);
@@ -203,6 +218,18 @@ export function InboxView() {
   );
   const messageAction = useMessageAction();
   const setMessageLabel = useSetMessageLabel();
+  const blockedRules = useBlockedSenders(account);
+  const blockSender = useBlockSender();
+  const unblockSender = useUnblockSender();
+  // The one sender dialog is shared by the reading pane, a row, and a group; a
+  // `site` group asks for the domain instead of one address.
+  const [blockSeed, setBlockSeed] = useState<{
+    address: string;
+    senderName?: string;
+    domainOnly: boolean;
+  } | null>(null);
+  const [blockManualOpen, setBlockManualOpen] = useState(false);
+  const [blockManageOpen, setBlockManageOpen] = useState(false);
   const archive = useArchiveActions();
   const archiveStatus = useArchiveStatus();
   const archiveMarks = useArchiveMarks(account);
@@ -280,9 +307,15 @@ export function InboxView() {
   // Trash is a place, not a label: Gmail keeps a trashed message's Starred,
   // Important, and user labels, but no view other than Trash shows it. Without
   // this guard a message deleted from Important stays visible there.
+  //
+  // Blocked is checked before every other view for the same reason, and blocked
+  // mail is hidden everywhere else: a rule must not leak rows into Starred,
+  // Important, a label, or a search result.
   const inFolder = messages.filter((m) => {
     if (m.accountId !== account) return false;
     if (m.folder === "trash") return folderKey === "trash" && !labelFilter;
+    if (folderKey === "blocked") return m.blocked;
+    if (m.blocked) return false;
     if (labelProvider) return m.labelIds.includes(labelProvider);
     if (folder === "Starred") return m.starred;
     if (folder === "Important") return m.important;
@@ -309,7 +342,9 @@ export function InboxView() {
     if (filter === "Important" && !m.important) return false;
     return (
       !search ||
-      `${m.sender} ${m.subject} ${m.preview}`.toLowerCase().includes(search.toLowerCase())
+      `${rowSender(m).name} ${m.sender} ${m.recipients ?? ""} ${m.subject} ${m.preview}`
+        .toLowerCase()
+        .includes(search.toLowerCase())
     );
   };
   const matching = inFolder.filter((m) => inView(m, true));
@@ -328,7 +363,7 @@ export function InboxView() {
       visible.sort((a, b) => Number(b.starred) - Number(a.starred));
       break;
     case "sender":
-      visible.sort((a, b) => a.sender.localeCompare(b.sender));
+      visible.sort((a, b) => rowSender(a).name.localeCompare(rowSender(b).name));
       break;
     case "subject":
       visible.sort((a, b) => a.subject.localeCompare(b.subject));
@@ -372,7 +407,10 @@ export function InboxView() {
   // sender becomes one collapsed entry. Search always flattens the list, and
   // Sent/Drafts have the account owner as the sender, so grouping says nothing
   // useful there. `groupMode` chooses the full address or the site.
-  const groupingAvailable = folderKey !== "sent" && folderKey !== "drafts";
+  // Sent/Drafts belong to the account owner, so their rows lead with the `To`
+  // header (see `row-sender.ts`).
+  const outgoingList = folderKey === "sent" || folderKey === "drafts";
+  const groupingAvailable = !outgoingList;
   const groupingOn = groupBySenderPref && !search && groupingAvailable;
   const groupScope = `${account}|${folderKey}`;
   const listEntries =
@@ -467,7 +505,9 @@ export function InboxView() {
   const activeAccount = accounts.find((a) => a.id === account);
   const syncError = activeAccount?.syncError;
   const currentLabel = labelFilter ? labels.find((label) => label.id === labelFilter) : undefined;
-  const title = search ? "Search results" : (currentLabel?.name ?? folder);
+  const title = search
+    ? "Search results"
+    : (currentLabel?.name ?? (isBlockedView ? "Blocked" : folder));
   const actionError = messageAction.error ?? setMessageLabel.error;
   const reconnectLabel = reconnect.pendingCount === 1 ? "Reconnect" : "Reconnect all";
 
@@ -643,6 +683,43 @@ export function InboxView() {
     applyAction([message.id], message.important ? "unimportant" : "important");
   }
 
+  /** The local rules that hide one sender: its address rule and its domain rule. */
+  function rulesForSender(address: string): BlockedSender[] {
+    const value = address.trim().toLowerCase();
+    const domain = domainOf(value);
+    return blockedRules.filter((rule) =>
+      rule.kind === "address" ? rule.pattern === value : rule.pattern === domain,
+    );
+  }
+
+  /** Opens the one block dialog, prefilled with this sender. */
+  function openBlockDialog(message: MailMessage, domainOnly = false) {
+    setBlockSeed({
+      address: message.address,
+      senderName: message.sender,
+      domainOnly,
+    });
+  }
+
+  /**
+   * Removes every rule that hides this sender, so one click really unblocks it.
+   * Mail already in Spam stays there, exactly as the Manage dialog says.
+   */
+  async function unblockMessage(message: MailMessage) {
+    const rules = rulesForSender(message.address);
+    if (rules.length === 0) {
+      toast.error("No rule of this account blocks that sender.");
+      return;
+    }
+
+    try {
+      for (const rule of rules) await unblockSender.mutateAsync(rule.id);
+      toast.success("Sender unblocked. Mail already in Spam stays there.");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
   /**
    * One hover-bar button. It always goes through the same paths as the reading
    * pane and the bulk toolbar, so the unarchived warning and the permanent
@@ -667,6 +744,12 @@ export function InboxView() {
         break;
       case "backup":
         archive.backupMessages.mutate([message.id]);
+        break;
+      case "block":
+        openBlockDialog(message);
+        break;
+      case "unblock":
+        void unblockMessage(message);
         break;
     }
   }
@@ -697,6 +780,14 @@ export function InboxView() {
    * leave the list drop out of the selection.
    */
   function runGroupAction(ids: string[], action: SenderGroupAction) {
+    if (action === "block") {
+      // A group has no address of its own; the first member's sender is the one
+      // the person sees on the header. A `site` group holds several addresses,
+      // so its dialog offers the domain rule instead of one address.
+      const first = messages.find((message) => message.id === ids[0]);
+      if (first) openBlockDialog(first, groupMode === "site");
+      return;
+    }
     if (action === "trash") deleteMessages(ids);
     else applyAction(ids, action);
     if (checkedIds.length > 0) {
@@ -724,12 +815,15 @@ export function InboxView() {
   function renderRow(m: MailMessage) {
     const report = m.folder === "sent" ? reportByMessage.get(m.id) : undefined;
     const isChecked = checkedIds.includes(m.id);
+    // Sent mail and drafts lead with the `To` header: the owner is the sender,
+    // so repeating their name would tell the list nothing.
+    const sender = rowSender(m);
     return (
       <article
         className={`email-row${m.unread ? " unread" : ""}${selectedId === m.id ? " selected" : ""}${isChecked ? " checked" : ""}`}
         role="button"
         tabIndex={0}
-        aria-label={`${m.sender}: ${m.subject}${m.starred ? ", starred" : ""}${m.important ? ", important" : ""}`}
+        aria-label={`${sender.recipient ? "To" : "From"} ${sender.name}: ${m.subject}${m.starred ? ", starred" : ""}${m.important ? ", important" : ""}`}
         aria-current={selectedId === m.id ? "true" : undefined}
         onClick={() => (selectionMode ? toggleChecked(m.id) : selectMessage(m))}
         onKeyDown={(e) => {
@@ -749,7 +843,9 @@ export function InboxView() {
               type="checkbox"
               className="row-select-input"
               aria-label={
-                isChecked ? `Deselect email from ${m.sender}` : `Select email from ${m.sender}`
+                isChecked
+                  ? `Deselect email ${sender.recipient ? "to" : "from"} ${sender.name}`
+                  : `Select email ${sender.recipient ? "to" : "from"} ${sender.name}`
               }
               checked={isChecked}
               onChange={() => toggleChecked(m.id)}
@@ -757,9 +853,9 @@ export function InboxView() {
             <span className="row-select-faces">
               <span className="row-select-face row-select-front">
                 <Avatar
-                  name={m.initials}
-                  {...(m.avatar ? { src: m.avatar } : {})}
-                  {...(m.tone ? { tone: m.tone } : {})}
+                  name={sender.recipient ? sender.initials : m.initials}
+                  {...(sender.recipient ? {} : m.avatar ? { src: m.avatar } : {})}
+                  {...(sender.recipient ? {} : m.tone ? { tone: m.tone } : {})}
                 />
               </span>
               <span className="row-select-face row-select-back" aria-hidden="true">
@@ -787,7 +883,9 @@ export function InboxView() {
         <div className="email-row-content">
           <div className="email-row-top">
             <span className="sender-name">
-              {m.sender}
+              {sender.recipient && <span className="sender-to">To:</span>}
+              {sender.name}
+              {sender.extra > 0 && <span className="sender-more"> +{sender.extra}</span>}
               {m.unread && <span className="unread-dot" />}
             </span>
             <span className="email-time">{m.time}</span>
@@ -818,7 +916,7 @@ export function InboxView() {
               archivedAt: archivedAtById.get(m.id),
               formatTime: formatReportTime,
             })}
-            ownerLabel={`${m.sender}: ${m.subject}`}
+            ownerLabel={`${sender.recipient ? "To" : "From"} ${sender.name}: ${m.subject}`}
             onRun={(id) => runRowAction(m, id)}
           />
         )}
@@ -930,6 +1028,10 @@ export function InboxView() {
     if (entry.unread > 0) actions.push("read");
     if (!inTrash) actions.push("archive");
     actions.push("trash");
+    // A blocked group is already blocked, and Trash is not where a block is
+    // decided; everywhere else the same sender can be blocked from here.
+    const first = entry.messages[0];
+    if (first && !first.blocked && !inTrash) actions.push("block");
     return (
       <div key={key} className="sender-group">
         {renderDivider(entry, index, entries)}
@@ -1010,6 +1112,27 @@ export function InboxView() {
                   : "Wednesday, November 25"}
             </p>
           </div>
+          {isBlockedView && (
+            <div className="heading-actions">
+              <Button
+                variant="outline"
+                size="sm"
+                className="block-email-button"
+                onClick={() => setBlockManualOpen(true)}
+              >
+                <Ban size={12} />
+                Block email
+              </Button>
+              <Button
+                variant="toolbar"
+                className="block-manage-button"
+                onClick={() => setBlockManageOpen(true)}
+              >
+                <SlidersHorizontal />
+                Manage
+              </Button>
+            </div>
+          )}
           {/* The one-column view carries the tabs beside the title, so the list
               starts two compact rows lower instead of three. */}
           {singlePane && <div className="heading-tabs">{tabs}</div>}
@@ -1207,7 +1330,7 @@ export function InboxView() {
                   {SORT_OPTIONS.map((option) => (
                     <DropdownMenuItem key={option.value} onClick={() => setSort(option.value)}>
                       {sort === option.value ? <Check /> : <span className="w-4" />}
-                      {option.label}
+                      {option.value === "sender" && outgoingList ? "Recipient A–Z" : option.label}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuContent>
@@ -1259,7 +1382,7 @@ export function InboxView() {
         </div>
         {!singlePane && tabs}
         <div className="email-list">
-          {sectionGroups ? (
+          {sectionGroups && sectionGroups.length > 0 ? (
             sectionGroups.map(({ section, scopeKey, entries }) => (
               <section key={section.title} className="mail-section">
                 <h3 className="mail-section-title">
@@ -1302,14 +1425,26 @@ export function InboxView() {
                 </div>
               ))
             )
+          ) : loading ? (
+            <EmailListSkeleton />
           ) : (
             <div className="empty-state min-h-96">
-              <div className="empty-state-symbol">{search ? <Search /> : <InboxIcon />}</div>
-              <h2>{search ? "No matching emails" : "A little breathing room"}</h2>
+              <div className="empty-state-symbol">
+                {search ? <Search /> : isBlockedView ? <Ban /> : <InboxIcon />}
+              </div>
+              <h2>
+                {search
+                  ? "No matching emails"
+                  : isBlockedView
+                    ? "No blocked mail"
+                    : "A little breathing room"}
+              </h2>
               <p>
                 {search
                   ? `No messages found for “${search}”.`
-                  : `Your ${title.toLowerCase()} is empty. Enjoy the quiet.`}
+                  : isBlockedView
+                    ? "Mail from blocked senders is moved to Spam and hidden here."
+                    : `Your ${title.toLowerCase()} is empty. Enjoy the quiet.`}
               </p>
               {search && (
                 <Button variant="link" className="mt-4 text-xs" onClick={() => setSearch("")}>
@@ -1320,7 +1455,9 @@ export function InboxView() {
           )}
         </div>
         <div className="list-footer">
-          <span>{viewCount ? `1–${viewCount} of ${viewCount}` : "0 messages"}</span>
+          <span>
+            {viewCount ? `1–${viewCount} of ${viewCount}` : loading ? "Loading…" : "0 messages"}
+          </span>
           <span className="flex items-center gap-2">
             {loadMore.isError && (
               <span
@@ -1367,6 +1504,8 @@ export function InboxView() {
           onAction={(action) =>
             action === "trash" ? deleteMessages([selected.id]) : applyAction([selected.id], action)
           }
+          onBlock={() => openBlockDialog(selected)}
+          onUnblock={() => void unblockMessage(selected)}
           archivedAt={archivedAtById.get(selected.id)}
           onBackup={() => archive.backupMessages.mutate([selected.id])}
           backupDisabled={archiveRunning || !archiveAvailable}
@@ -1505,6 +1644,29 @@ export function InboxView() {
           </div>
         </DialogContent>
       </Dialog>
+      {blockSeed && (
+        <BlockSenderDialog
+          accountId={account}
+          address={blockSeed.address}
+          {...(blockSeed.senderName ? { senderName: blockSeed.senderName } : {})}
+          domainOnly={blockSeed.domainOnly}
+          selfAddress={activeAccount?.email}
+          onClose={() => setBlockSeed(null)}
+        />
+      )}
+      {blockManualOpen && (
+        <BlockAddressDialog accountId={account} onClose={() => setBlockManualOpen(false)} />
+      )}
+      {blockManageOpen && (
+        <BlockedManageDialog
+          accountId={account}
+          onClose={() => setBlockManageOpen(false)}
+          onAdd={() => {
+            setBlockManageOpen(false);
+            setBlockManualOpen(true);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1518,6 +1680,8 @@ function ReadingPane({
   important,
   toggleImportant,
   onAction,
+  onBlock,
+  onUnblock,
   archivedAt,
   onBackup,
   backupDisabled,
@@ -1540,6 +1704,10 @@ function ReadingPane({
   important: boolean;
   toggleImportant: () => void;
   onAction: (action: MessageAction) => void;
+  /** Hides this sender and moves its Inbox mail to Spam. */
+  onBlock: () => void;
+  /** Removes the rules that hide this sender. */
+  onUnblock: () => void;
   /** When this message is already in the local archive. */
   archivedAt: string | undefined;
   onBackup: () => void;
@@ -1846,6 +2014,16 @@ function ReadingPane({
           >
             <Trash2 />
           </IconButton>
+          {/* One button, not two: the reading pane offers the sender it already
+              shows. A manual address has its own home in the Blocked section. */}
+          {!isSent && !isDraft && (
+            <IconButton
+              label={message.blocked ? "Unblock sender" : "Block sender"}
+              onClick={message.blocked ? onUnblock : onBlock}
+            >
+              {message.blocked ? <ShieldCheck /> : <Ban />}
+            </IconButton>
+          )}
           <span className="tool-divider" />
           <IconButton
             label={message.unread ? "Mark as read" : "Mark as unread"}

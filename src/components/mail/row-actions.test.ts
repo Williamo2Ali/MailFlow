@@ -15,6 +15,7 @@ function mail(overrides: Partial<Mail> = {}): Mail {
     unread: false,
     starred: false,
     important: false,
+    blocked: false,
     attachment: false,
     labelIds: [],
     folder: "inbox",
@@ -31,8 +32,8 @@ function context(overrides: Partial<RowActionContext> = {}): RowActionContext {
   };
 }
 
-function ids(folder: string): RowActionId[] {
-  return rowActionsFor(mail({ folder }), context()).map((action) => action.id);
+function ids(folder: string, overrides: Partial<Mail> = {}): RowActionId[] {
+  return rowActionsFor(mail({ folder, ...overrides }), context()).map((action) => action.id);
 }
 
 function action(folder: string, id: RowActionId, overrides: Partial<Mail> = {}, ctx = context()) {
@@ -43,14 +44,37 @@ function action(folder: string, id: RowActionId, overrides: Partial<Mail> = {}, 
 
 describe("rowActionsFor", () => {
   it.each([
-    ["inbox", ["archive", "delete", "toggleRead", "toggleImportant", "toggleStar", "backup"]],
-    ["archive", ["delete", "toggleRead", "toggleImportant", "toggleStar", "backup"]],
-    ["spam", ["delete", "toggleRead", "backup"]],
+    [
+      "inbox",
+      ["archive", "delete", "toggleRead", "toggleImportant", "toggleStar", "block", "backup"],
+    ],
+    ["archive", ["delete", "toggleRead", "toggleImportant", "toggleStar", "block", "backup"]],
+    ["spam", ["delete", "toggleRead", "block", "backup"]],
     ["sent", ["delete", "toggleStar", "backup"]],
     ["drafts", ["delete"]],
     ["trash", ["delete", "backup"]],
   ])("gives %s the expected buttons in order", (folder, expected) => {
     expect(ids(folder)).toEqual(expected);
+  });
+
+  it("offers Block sender on mail that is not blocked yet", () => {
+    expect(action("inbox", "block")).toMatchObject({ label: "Block sender", icon: "block" });
+    expect(action("spam", "block").label).toBe("Block sender");
+  });
+
+  it("replaces the folder matrix with Unblock for a blocked message", () => {
+    // Blocked mail normally sits in Spam, where the folder alone would offer
+    // Block again.
+    expect(ids("spam", { blocked: true })).toEqual(["unblock", "delete", "toggleRead"]);
+    expect(action("spam", "unblock", { blocked: true })).toMatchObject({
+      label: "Unblock sender",
+      icon: "unblock",
+    });
+  });
+
+  it("keeps Trash's own buttons for a blocked message in Trash", () => {
+    // Trash is a place of its own; Blocked never lists what is in it.
+    expect(ids("trash", { blocked: true })).toEqual(["delete", "backup"]);
   });
 
   it("returns nothing for an unknown folder", () => {

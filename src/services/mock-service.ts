@@ -1,4 +1,12 @@
 import { accounts, messages } from "@/components/mail/mail-data";
+import {
+  domainOf,
+  isValidAddress,
+  isPublicMailDomain,
+  normalizeAddress,
+  senderMatches,
+  type BlockRule,
+} from "@/components/mail/block-pattern";
 import type {
   AccountSelection,
   ArchiveDeleteResult,
@@ -15,6 +23,8 @@ import type {
   ArchivedMessageDetail,
   AttachmentInfo,
   AttachmentPreview,
+  BlockedSender,
+  BlockResult,
   BrowserInfo,
   DraftDetails,
   DraftSaved,
@@ -36,7 +46,25 @@ import type { MailService } from "./contracts";
 let store: Mail[] = messages.map((message) => ({
   ...message,
   labelIds: [...message.labelIds],
+  blocked: false,
 }));
+
+/** Sender rules, per account, for the browser preview only. */
+let blockedRules: BlockedSender[] = [];
+
+function blockedPatterns(): BlockRule[] {
+  return blockedRules.map(({ kind, pattern }) => ({ kind, pattern }));
+}
+
+/** Recomputes the derived flag the same way the Rust writer does. */
+function withBlocked(message: Mail): Mail {
+  // Sent and drafts are never hidden, whatever their sender says.
+  if (message.folder === "sent" || message.folder === "drafts") {
+    return { ...message, blocked: false };
+  }
+
+  return { ...message, blocked: senderMatches(message.address, blockedPatterns()) };
+}
 
 function deriveLabels(): Label[] {
   const labels = new Map<string, Label>();
@@ -227,17 +255,31 @@ function draftPreview(body: string): string {
   return body.replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
+/** How long the browser preview pretends the network takes, in milliseconds. */
+const MOCK_LATENCY_MS = import.meta.env.MODE === "test" ? 0 : 700;
+
 export const mockMailService: MailService = {
   async listAccounts() {
     return accounts;
   },
 
   async listMessages({ accountId }) {
-    return selected(accountId);
+    // A little latency keeps the skeleton visible in the browser preview; the
+    // test runner skips it so the suite stays fast.
+    await new Promise((resolve) => setTimeout(resolve, MOCK_LATENCY_MS));
+    return selected(accountId).map(withBlocked);
+  },
+
+  async listCachedMessages(accountId) {
+    return selected(accountId).map(withBlocked);
+  },
+
+  async setActiveAccount() {
+    // The browser preview has no background loop to follow the account.
   },
 
   async loadMoreMessages(accountId) {
-    return selected(accountId);
+    return selected(accountId).map(withBlocked);
   },
 
   async hasMoreMessages() {
@@ -280,6 +322,91 @@ export const mockMailService: MailService = {
     const ids = new Set(messageIds);
     store = store.map((message) => (ids.has(message.id) ? applyAction(message, action) : message));
     recountLabels();
+  },
+
+  async blockSender({ accountId, address, blockAddress, blockDomain }) {
+    if (!blockAddress && !blockDomain) {
+      throw new Error("Choose the address, the domain, or both.");
+    }
+
+    const parsed = normalizeAddress(address);
+    if (!parsed || !isValidAddress(parsed)) {
+      throw new Error("Enter an address like name@example.com.");
+    }
+    const account = accounts.find((candidate) => candidate.id === accountId);
+    if (account && account.email.toLowerCase() === parsed) {
+      throw new Error("You cannot block your own address.");
+    }
+
+    const domain = domainOf(parsed);
+    if (blockDomain && isPublicMailDomain(domain)) {
+      throw new Error(
+        `${domain} is a public mailbox provider. Block the sender's address instead.`,
+      );
+    }
+
+    const visible = (message: Mail) =>
+      message.accountId === accountId && message.folder !== "sent" && message.folder !== "drafts";
+    const before = store.filter(
+      (message) => visible(message) && senderMatches(message.address, blockedPatterns()),
+    ).length;
+
+    const rules: BlockRule[] = [];
+    if (blockAddress) rules.push({ kind: "address", pattern: parsed });
+    if (blockDomain) rules.push({ kind: "domain", pattern: domain });
+    const now = new Date().toISOString();
+    for (const rule of rules) {
+      const exists = blockedRules.some(
+        (candidate) =>
+          candidate.accountId === accountId &&
+          candidate.kind === rule.kind &&
+          candidate.pattern === rule.pattern,
+      );
+      if (exists) continue;
+      blockedRules = [
+        ...blockedRules,
+        {
+          id: `${accountId}:${rule.kind}:${rule.pattern}`,
+          accountId,
+          kind: rule.kind,
+          pattern: rule.pattern,
+          createdAt: now,
+        },
+      ];
+    }
+
+    const after = store.filter(
+      (message) => visible(message) && senderMatches(message.address, blockedPatterns()),
+    ).length;
+
+    // Mail already in Inbox follows the rule to Spam, as the provider would.
+    const moved = store.filter(
+      (message) =>
+        visible(message) &&
+        message.folder === "inbox" &&
+        senderMatches(message.address, blockedPatterns()),
+    );
+    const movedIds = new Set(moved.map((message) => message.id));
+    store = store.map((message) =>
+      movedIds.has(message.id) ? { ...message, folder: "spam" } : message,
+    );
+    recountLabels();
+
+    const result: BlockResult = {
+      blocked: Math.max(0, after - before),
+      moved: movedIds.size,
+      failed: 0,
+      pending: 0,
+    };
+    return result;
+  },
+
+  async unblockSender(id) {
+    blockedRules = blockedRules.filter((rule) => rule.id !== id);
+  },
+
+  async listBlockedSenders(accountId) {
+    return accountId ? blockedRules.filter((rule) => rule.accountId === accountId) : blockedRules;
   },
 
   async deleteMessagesForever(messageIds) {
@@ -367,6 +494,7 @@ export const mockMailService: MailService = {
       unread: false,
       starred: false,
       important: false,
+      blocked: false,
       attachment: (message.attachments?.length ?? 0) > 0,
       labelIds: [],
       folder: "sent",
@@ -453,6 +581,7 @@ export const mockMailService: MailService = {
           unread: false,
           starred: false,
           important: false,
+          blocked: false,
           attachment: (message.attachments?.length ?? 0) > 0,
           labelIds: [],
           folder: "drafts",

@@ -3,7 +3,7 @@ use rusqlite::Connection;
 use crate::error::AppError;
 
 /// Schema version handled by this build. Stored in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE accounts (
@@ -223,6 +223,27 @@ INSERT OR IGNORE INTO notified_messages (message_id, account_id, notified_at)
   SELECT id, account_id, datetime('now') FROM messages;
 "#;
 
+/// Sender rules, plus the derived flag every cached message carries.
+///
+/// The provider has no notion of "blocked": the rule lives here and only the
+/// mail itself is moved to Spam. `messages.blocked` is therefore recomputed from
+/// the rules, never toggled by hand, and `INSERT OR REPLACE` during a refresh
+/// resets it, which is why the writer recomputes it in the same transaction.
+const SCHEMA_V13: &str = r#"
+CREATE TABLE blocked_senders (
+  id         TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL CHECK (kind IN ('address','domain')),
+  pattern    TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (account_id, kind, pattern)
+);
+
+ALTER TABLE messages ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;
+
+CREATE INDEX idx_messages_account_blocked ON messages(account_id, blocked);
+"#;
+
 pub fn apply(connection: &mut Connection) -> Result<(), AppError> {
     let mut current: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
 
@@ -319,9 +340,26 @@ pub fn apply(connection: &mut Connection) -> Result<(), AppError> {
     if current < 12 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(SCHEMA_V12)?;
-        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        // The literal, not SCHEMA_VERSION: the next step must still run on a
+        // database that stops here.
+        transaction.pragma_update(None, "user_version", 12)?;
         transaction.commit()?;
+        current = 12;
     }
+
+    if current < 13 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(SCHEMA_V13)?;
+        // Literal again: a database that stops at v13 must not be told it is
+        // already at whatever this build ships next.
+        transaction.pragma_update(None, "user_version", 13)?;
+        transaction.commit()?;
+        current = 13;
+    }
+
+    // Guards the constant itself: forgetting to bump it after adding a step
+    // would leave this build claiming a schema older than the one it writes.
+    debug_assert_eq!(current, SCHEMA_VERSION, "every migration step must run");
 
     Ok(())
 }
@@ -372,11 +410,11 @@ mod tests {
     }
 
     #[test]
-    fn upgrading_v11_to_v12_baselines_every_cached_message() {
+    fn upgrading_v11_to_the_current_version_baselines_every_cached_message() {
         let mut connection = at_v11();
-        apply(&mut connection).expect("upgrade to v12");
+        apply(&mut connection).expect("upgrade to the current version");
 
-        assert_eq!(user_version(&connection), 12);
+        assert_eq!(user_version(&connection), SCHEMA_VERSION);
         let counted: i64 = connection
             .query_row("SELECT COUNT(*) FROM notified_messages", [], |row| {
                 row.get(0)
@@ -399,7 +437,7 @@ mod tests {
         let mut connection = at_v11();
         // Only the v12 step should still run; if the v11 step wrote the current
         // constant, a fresh install would skip it and the table would be missing.
-        apply(&mut connection).expect("upgrade to v12");
+        apply(&mut connection).expect("upgrade to the current version");
 
         let table: i64 = connection
             .query_row(
@@ -410,5 +448,60 @@ mod tests {
             )
             .expect("look for the new table");
         assert_eq!(table, 1);
+    }
+
+    #[test]
+    fn the_v12_step_stops_at_twelve_so_v13_still_runs() {
+        let mut connection = Connection::open_in_memory().expect("open in-memory database");
+        for script in [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11] {
+            connection
+                .execute_batch(script)
+                .expect("apply an older schema step");
+        }
+        connection
+            .pragma_update(None, "user_version", 11)
+            .expect("mark the database as v11");
+
+        apply(&mut connection).expect("upgrade");
+
+        // If the v12 step wrote the current constant, a clean install from v11
+        // would skip v13 and the block table would never exist.
+        let table: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'table' AND name = 'blocked_senders'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("look for the block table");
+        assert_eq!(table, 1);
+    }
+
+    #[test]
+    fn upgrading_v12_to_v13_defaults_every_message_to_unblocked() {
+        let mut connection = Connection::open_in_memory().expect("open in-memory database");
+        for script in [
+            SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8,
+            SCHEMA_V9, SCHEMA_V10, SCHEMA_V11, SCHEMA_V12,
+        ] {
+            connection
+                .execute_batch(script)
+                .expect("apply an older schema step");
+        }
+        connection
+            .pragma_update(None, "user_version", 12)
+            .expect("mark the database as v12");
+
+        apply(&mut connection).expect("upgrade to v13");
+
+        assert_eq!(user_version(&connection), 13);
+        let blocked: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE blocked <> 0",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count blocked messages");
+        assert_eq!(blocked, 0);
     }
 }

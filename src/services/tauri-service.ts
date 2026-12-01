@@ -15,6 +15,8 @@ import type {
   ArchivedMessageDetail,
   AttachmentInfo,
   AttachmentPreview,
+  BlockedSender,
+  BlockResult,
   BrowserInfo,
   DeleteResult,
   DraftDetails,
@@ -39,6 +41,10 @@ export const tauriMailService: MailService = {
   listMessages: ({ accountId, folder, refresh }) =>
     invoke<Mail[]>("list_messages", { accountId, folder, refresh: refresh ?? false }),
 
+  listCachedMessages: (accountId) => invoke<Mail[]>("cached_messages", { accountId }),
+
+  setActiveAccount: (accountId) => invoke<void>("set_active_account", { accountId }),
+
   loadMoreMessages: (accountId, folder) =>
     invoke<Mail[]>("load_more_messages", { accountId, folder }),
 
@@ -62,6 +68,19 @@ export const tauriMailService: MailService = {
 
   messageAction: (messageIds: string[], action: MessageAction) =>
     invoke<void>("message_action", { messageIds, action }),
+
+  blockSender: ({ accountId, address, blockAddress, blockDomain }) =>
+    invoke<BlockResult>("block_sender", {
+      accountId,
+      address,
+      blockAddress,
+      blockDomain,
+    }),
+
+  unblockSender: (id) => invoke<void>("unblock_sender", { id }),
+
+  listBlockedSenders: (accountId) =>
+    invoke<BlockedSender[]>("list_blocked_senders", { accountId: accountId ?? null }),
 
   deleteMessagesForever: (messageIds) =>
     invoke<DeleteResult>("delete_messages_forever", { messageIds }),

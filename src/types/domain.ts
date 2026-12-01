@@ -195,6 +195,31 @@ export type DeleteResult = {
   failed: number;
 };
 
+/** One sender rule, scoped to the account whose mail it hides. */
+export type BlockedSender = {
+  id: string;
+  accountId: string;
+  /** `address` hides one sender; `domain` hides every sender at that domain. */
+  kind: "address" | "domain";
+  /** Lowercase; a domain has no leading `@`. */
+  pattern: string;
+  createdAt: string;
+};
+
+/**
+ * What one block request did.
+ *
+ * `blocked` counts cached messages the new rule hides, `moved` the ones the
+ * provider accepted into Spam, `failed` the refused ones that stay hidden
+ * locally, and `pending` how many still wait for the next refresh.
+ */
+export type BlockResult = {
+  blocked: number;
+  moved: number;
+  failed: number;
+  pending: number;
+};
+
 export type Mail = {
   /** Provider message id, opaque to the UI. */
   id: string;
@@ -214,6 +239,12 @@ export type Mail = {
   starred: boolean;
   /** The provider's importance signal: Gmail's IMPORTANT label, Graph's `high`. */
   important: boolean;
+  /**
+   * Derived from the account's sender rules. Blocked mail is hidden from every
+   * other view and listed under Blocked; it normally sits in Spam at the
+   * provider.
+   */
+  blocked: boolean;
   attachment: boolean;
   /** Metadata for incoming files; the bytes are only fetched on download. */
   attachments?: AttachmentMeta[];

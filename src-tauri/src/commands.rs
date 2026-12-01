@@ -8,13 +8,15 @@ use tauri::{Manager, State};
 use url::Url;
 
 use crate::archive::{export, ArchiveState};
+use crate::blocked;
 use crate::db::Database;
 use crate::error::AppError;
 use crate::models::{
     Account, ArchiveDeleteResult, ArchiveExport, ArchiveJobStarted, ArchiveMark, ArchiveOptions,
     ArchiveRule, ArchiveStatus, ArchiveVerify, ArchivedMessage, ArchivedMessageDetail,
-    AttachmentInfo, AttachmentPreview, BrowserInfo, DraftDetails, DraftSaved, EmptyTrashResult,
-    Label, Mail, NotificationSettings, OutgoingMail, SendReport, UnsubscribeResult,
+    AttachmentInfo, AttachmentPreview, BlockResult, BlockedSender, BrowserInfo, DraftDetails,
+    DraftSaved, EmptyTrashResult, Label, Mail, NotificationSettings, OutgoingMail, SendReport,
+    UnsubscribeResult,
 };
 use crate::notify;
 use crate::oauth;
@@ -28,11 +30,38 @@ pub fn list_accounts(database: State<'_, Database>) -> Result<Vec<Account>, AppE
     database.list_accounts()
 }
 
+/// The one account a query names, or `None` when it names none (or "all").
+/// Anything that would touch the network must refuse to run without one.
+fn single_account(account_id: Option<&str>) -> Option<&str> {
+    account_id.filter(|id| !id.is_empty() && *id != "all")
+}
+
+/// Tells the native layer which account the interface is showing.
+#[tauri::command]
+pub fn set_active_account(
+    session: State<'_, Session>,
+    account_id: Option<String>,
+) -> Result<(), AppError> {
+    session.set_active_account(account_id);
+    Ok(())
+}
+
+/// Cached rows only: no provider call, no sync. It lets the list paint at once
+/// with whatever the last session stored, while a sync runs behind it.
+#[tauri::command]
+pub fn cached_messages(
+    database: State<'_, Database>,
+    account_id: Option<String>,
+) -> Result<Vec<Mail>, AppError> {
+    database.list_messages(single_account(account_id.as_deref()))
+}
+
 /// Returns message summaries, newest first.
 ///
-/// `account_id` accepts a single account id, or "all" / omitted for the unified
-/// inbox. `folder` selects which Gmail folder is refreshed before the cached
-/// rows are returned; every folder keeps its own cache and page cursor.
+/// `account_id` accepts a single account id; "all" or omitted means no account
+/// was chosen, so the cached rows come back without a sync. `folder` selects
+/// which folder is refreshed before the cached rows are returned; every folder
+/// keeps its own cache and page cursor.
 #[tauri::command]
 pub async fn list_messages(
     app: tauri::AppHandle,
@@ -42,7 +71,10 @@ pub async fn list_messages(
     folder: Option<String>,
     refresh: Option<bool>,
 ) -> Result<Vec<Mail>, AppError> {
-    let filter = account_id.as_deref().filter(|value| *value != "all");
+    let Some(only) = single_account(account_id.as_deref()) else {
+        // No single account was named: never sync everything at once.
+        return database.list_messages(None);
+    };
     let force = refresh.unwrap_or(false);
     let folder = normalize_folder(folder.as_deref());
 
@@ -50,7 +82,7 @@ pub async fn list_messages(
         .real_accounts()?
         .into_iter()
         .filter(|account| !account.needs_reconnect)
-        .filter(|account| filter.is_none_or(|id| account.id == id))
+        .filter(|account| account.id == only)
         .collect();
 
     if !accounts.is_empty() && providers::is_supported_folder(&folder) {
@@ -68,10 +100,10 @@ pub async fn list_messages(
         }
     }
 
-    database.list_messages(filter)
+    database.list_messages(Some(only))
 }
 
-/// Loads the next older page of one folder for one account, or for all accounts.
+/// Loads the next older page of one folder for one account.
 ///
 /// Returns the full cached list so the interface can swap it in without a
 /// second round trip (and without triggering a refresh that resets pagination).
@@ -82,17 +114,17 @@ pub async fn load_more_messages(
     account_id: Option<String>,
     folder: Option<String>,
 ) -> Result<Vec<Mail>, AppError> {
-    let filter = account_id
-        .as_deref()
-        .filter(|value| *value != "all")
-        .map(str::to_string);
+    let Some(only) = single_account(account_id.as_deref()) else {
+        // No single account was named: never page every account at once.
+        return database.list_messages(None);
+    };
     let folder = normalize_folder(folder.as_deref());
 
     let accounts: Vec<_> = database
         .real_accounts()?
         .into_iter()
         .filter(|account| !account.needs_reconnect)
-        .filter(|account| filter.as_deref().is_none_or(|id| account.id == id))
+        .filter(|account| account.id == only)
         .collect();
 
     if providers::is_supported_folder(&folder) {
@@ -102,7 +134,7 @@ pub async fn load_more_messages(
         }
     }
 
-    database.list_messages(filter.as_deref())
+    database.list_messages(Some(only))
 }
 
 /// Whether any visible account still has older messages in this folder.
@@ -306,22 +338,113 @@ pub async fn delete_messages_forever(
     Ok(EmptyTrashResult { deleted, failed })
 }
 
-/// Lists the user labels of the visible accounts, refreshing the cache first.
+/// Hides all mail from one sender and moves what is in Inbox to Spam.
+///
+/// The rule is local and is written first; the provider move is best effort.
+/// A failed move never fails the request, because the rule is what hides the
+/// mail and the next refresh retries the sweep.
+#[tauri::command]
+pub async fn block_sender(
+    database: State<'_, Database>,
+    session: State<'_, Session>,
+    account_id: String,
+    address: String,
+    block_address: bool,
+    block_domain: bool,
+) -> Result<BlockResult, AppError> {
+    let Some(account) = database.stored_account(&account_id)? else {
+        return Err(AppError::InvalidData(
+            "This account cannot block senders.".into(),
+        ));
+    };
+    if !block_address && !block_domain {
+        return Err(AppError::InvalidData(
+            "Choose the address, the domain, or both.".into(),
+        ));
+    }
+
+    // A provider's `From` header can still carry a display name; the stored
+    // rule holds only the address, exactly as the SQL matcher compares it.
+    let address = blocked::normalize_address(&address)
+        .ok_or_else(|| AppError::InvalidData("Enter an email address.".into()))?;
+    let parsed = blocked::parse_address(&address).map_err(AppError::InvalidData)?;
+    if let Some(stored) = database.account(&account_id)? {
+        if stored.email.eq_ignore_ascii_case(&parsed) {
+            return Err(AppError::InvalidData(
+                "You cannot block your own address.".into(),
+            ));
+        }
+    }
+
+    let domain = blocked::domain_of(&parsed)
+        .ok_or_else(|| {
+            AppError::InvalidData("Enter an address like name@example.com.".into())
+        })
+        .and_then(|value| blocked::parse_domain(value).map_err(AppError::InvalidData))?;
+
+    if block_domain && blocked::is_public_mail_domain(&domain) {
+        return Err(AppError::InvalidData(format!(
+            "{domain} is a public mailbox provider. Block the sender's address instead."
+        )));
+    }
+
+    let before = database.blocked_total(&account_id)?;
+    let now = Local::now().to_rfc3339();
+    if block_address {
+        database.add_blocked_sender(&account_id, "address", &parsed, &now)?;
+    }
+    if block_domain {
+        database.add_blocked_sender(&account_id, "domain", &domain, &now)?;
+    }
+    let after = database.blocked_total(&account_id)?;
+
+    let sweep = sync::sweep_blocked(&database, &session, &account).await;
+
+    Ok(BlockResult {
+        blocked: after.saturating_sub(before),
+        moved: sweep.moved,
+        failed: sweep.failed,
+        pending: sweep.pending,
+    })
+}
+
+/// Removes one local rule. Mail already in Spam stays there on purpose.
+#[tauri::command]
+pub fn unblock_sender(database: State<'_, Database>, id: String) -> Result<(), AppError> {
+    database.remove_blocked_sender(&id)?;
+    Ok(())
+}
+
+/// Lists the blocked senders of one account, or of every account.
+#[tauri::command]
+pub fn list_blocked_senders(
+    database: State<'_, Database>,
+    account_id: Option<String>,
+) -> Result<Vec<BlockedSender>, AppError> {
+    let filter = account_id.as_deref().filter(|value| *value != "all");
+    database.list_blocked_senders(filter)
+}
+
+/// Lists the user labels of the chosen account, refreshing the cache first.
 ///
 /// A network failure falls back to the cached labels: a label list that is a
-/// little stale is better than a sidebar that empties itself.
+/// little stale is better than a sidebar that empties itself. No account named
+/// means the cache is returned untouched.
 #[tauri::command]
 pub async fn list_labels(
     database: State<'_, Database>,
     session: State<'_, Session>,
     account_id: Option<String>,
 ) -> Result<Vec<Label>, AppError> {
-    let filter = account_id.as_deref().filter(|value| *value != "all");
+    let Some(only) = single_account(account_id.as_deref()) else {
+        // No single account was named: never refresh every account at once.
+        return database.list_labels(None);
+    };
     let accounts: Vec<_> = database
         .real_accounts()?
         .into_iter()
         .filter(|account| !account.needs_reconnect)
-        .filter(|account| filter.is_none_or(|id| account.id == id))
+        .filter(|account| account.id == only)
         .collect();
 
     for account in &accounts {
@@ -333,7 +456,7 @@ pub async fn list_labels(
         }
     }
 
-    database.list_labels(filter)
+    database.list_labels(Some(only))
 }
 
 /// Creates a Gmail label and returns it for the sidebar.
@@ -2051,4 +2174,29 @@ pub fn test_notification(app: tauri::AppHandle) -> Result<(), AppError> {
         .body("Windows delivered this test. New mail will look like this.")
         .show()
         .map_err(|error| AppError::State(format!("The test notification failed: {error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::single_account;
+
+    #[test]
+    fn a_named_account_is_returned_as_is() {
+        assert_eq!(single_account(Some("google_1")), Some("google_1"));
+    }
+
+    #[test]
+    fn all_is_not_a_single_account() {
+        assert_eq!(single_account(Some("all")), None);
+    }
+
+    #[test]
+    fn an_empty_id_is_not_a_single_account() {
+        assert_eq!(single_account(Some("")), None);
+    }
+
+    #[test]
+    fn a_missing_id_is_not_a_single_account() {
+        assert_eq!(single_account(None), None);
+    }
 }

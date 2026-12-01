@@ -10,6 +10,8 @@ pub struct Session {
     pub http: reqwest::Client,
     tokens: Mutex<HashMap<String, CachedToken>>,
     syncing: Mutex<HashSet<String>>,
+    /// The account the interface is showing. The background loop follows it.
+    active: Mutex<Option<String>>,
 }
 
 struct CachedToken {
@@ -29,6 +31,7 @@ impl Session {
             http,
             tokens: Mutex::new(HashMap::new()),
             syncing: Mutex::new(HashSet::new()),
+            active: Mutex::new(None),
         }
     }
 
@@ -79,5 +82,45 @@ impl Session {
         if let Ok(mut tokens) = self.tokens.lock() {
             tokens.remove(account_id);
         }
+    }
+
+    /// Remembers the account the interface is showing, so background work
+    /// follows it. An empty id (the selection before accounts load) clears it.
+    pub fn set_active_account(&self, account_id: Option<String>) {
+        if let Ok(mut active) = self.active.lock() {
+            *active = account_id.filter(|id| !id.is_empty());
+        }
+    }
+
+    pub fn active_account(&self) -> Option<String> {
+        self.active.lock().ok().and_then(|active| active.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Session;
+
+    #[test]
+    fn remembers_the_active_account() {
+        let session = Session::new();
+        session.set_active_account(Some("google_1".into()));
+        assert_eq!(session.active_account(), Some("google_1".into()));
+    }
+
+    #[test]
+    fn an_empty_id_clears_the_active_account() {
+        let session = Session::new();
+        session.set_active_account(Some("google_1".into()));
+        session.set_active_account(Some(String::new()));
+        assert_eq!(session.active_account(), None);
+    }
+
+    #[test]
+    fn none_clears_the_active_account() {
+        let session = Session::new();
+        session.set_active_account(Some("google_1".into()));
+        session.set_active_account(None);
+        assert_eq!(session.active_account(), None);
     }
 }

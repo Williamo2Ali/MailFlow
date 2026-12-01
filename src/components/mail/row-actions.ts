@@ -12,11 +12,26 @@
 import type { Mail } from "@/types/domain";
 
 export type RowActionId =
-  "archive" | "delete" | "toggleRead" | "toggleImportant" | "toggleStar" | "backup";
+  | "archive"
+  | "delete"
+  | "toggleRead"
+  | "toggleImportant"
+  | "toggleStar"
+  | "backup"
+  | "block"
+  | "unblock";
 
 /** The icon the row bar draws; the component maps it to a lucide icon. */
 export type RowActionIcon =
-  "archive" | "delete" | "markRead" | "markUnread" | "important" | "star" | "backup";
+  | "archive"
+  | "delete"
+  | "markRead"
+  | "markUnread"
+  | "important"
+  | "star"
+  | "backup"
+  | "block"
+  | "unblock";
 
 export type RowActionSpec = {
   id: RowActionId;
@@ -44,13 +59,16 @@ export type RowActionContext = {
 
 /** The buttons each folder gets, in display order. */
 const MATRIX: Record<string, RowActionId[]> = {
-  inbox: ["archive", "delete", "toggleRead", "toggleImportant", "toggleStar", "backup"],
-  archive: ["delete", "toggleRead", "toggleImportant", "toggleStar", "backup"],
-  spam: ["delete", "toggleRead", "backup"],
+  inbox: ["archive", "delete", "toggleRead", "toggleImportant", "toggleStar", "block", "backup"],
+  archive: ["delete", "toggleRead", "toggleImportant", "toggleStar", "block", "backup"],
+  spam: ["delete", "toggleRead", "block", "backup"],
   sent: ["delete", "toggleStar", "backup"],
   drafts: ["delete"],
   trash: ["delete", "backup"],
 };
+
+/** A blocked message can only be unblocked, read, or thrown away. */
+const BLOCKED_MATRIX: RowActionId[] = ["unblock", "delete", "toggleRead"];
 
 function backupAction(ctx: RowActionContext): RowActionSpec {
   if (ctx.archiveRunning) {
@@ -124,11 +142,20 @@ function specFor(id: RowActionId, message: Mail, ctx: RowActionContext): RowActi
     }
     case "backup":
       return backupAction(ctx);
+    case "block":
+      return { id, label: "Block sender", icon: "block" };
+    case "unblock":
+      return { id, label: "Unblock sender", icon: "unblock" };
   }
 }
 
 /** Which hover buttons a message gets. Decided by the message's own folder. */
 export function rowActionsFor(message: Mail, ctx: RowActionContext): RowActionSpec[] {
+  // A blocked message usually sits in Spam, where the folder alone would offer
+  // Block again; Trash keeps its own matrix because Trash wins over Blocked.
+  if (message.blocked && message.folder !== "trash") {
+    return BLOCKED_MATRIX.map((id) => specFor(id, message, ctx));
+  }
   const ids = MATRIX[message.folder];
   if (!ids) return [];
   return ids.map((id) => specFor(id, message, ctx));

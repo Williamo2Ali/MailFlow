@@ -1,5 +1,15 @@
 import { Fragment } from "react";
-import { Archive, DatabaseBackup, Flame, Mail, MailOpen, Star, Trash2 } from "lucide-react";
+import {
+  Archive,
+  Ban,
+  DatabaseBackup,
+  Flame,
+  Mail,
+  MailOpen,
+  ShieldCheck,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { IconButton } from "./mail-primitives";
 import type { RowActionIcon, RowActionId, RowActionSpec } from "./row-actions";
 
@@ -19,6 +29,10 @@ function iconFor(icon: RowActionIcon) {
       return <Star />;
     case "backup":
       return <DatabaseBackup />;
+    case "block":
+      return <Ban />;
+    case "unblock":
+      return <ShieldCheck />;
   }
 }
 

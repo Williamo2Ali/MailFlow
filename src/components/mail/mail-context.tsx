@@ -6,8 +6,9 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import { useAccounts } from "@/hooks/use-mail-data";
+import { useAccounts, useReportActiveAccount } from "@/hooks/use-mail-data";
 import type { AccountSelection, AttachmentInfo } from "@/types/domain";
+import { readStoredAccount, writeStoredAccount } from "./active-account";
 
 /** What Reply, Reply all, Forward, and Edit draft prefill in the compose window. */
 export type ComposeDraft = {
@@ -55,7 +56,9 @@ export function MailProvider({ children }: { children: ReactNode }) {
   const accounts = useAccounts();
   const [search, setSearch] = useState("");
   const [folder, setFolder] = useState("Inbox");
-  const [selectedAccount, setSelectedAccount] = useState("");
+  // Reopen on the account the last session showed; a removed one falls back to
+  // the first below, so the inbox is never left pointing at nothing.
+  const [selectedAccount, setSelectedAccount] = useState(() => readStoredAccount());
   // There is no unified inbox: one account is the workspace at a time, so a
   // launch syncs only that account. The first account is the default until the
   // person picks another, and a removed account falls back to the first instead
@@ -64,6 +67,8 @@ export function MailProvider({ children }: { children: ReactNode }) {
     selectedAccount && accounts.some((item) => item.id === selectedAccount)
       ? selectedAccount
       : (accounts[0]?.id ?? "");
+  // The background loop follows the account this window is showing.
+  useReportActiveAccount(account);
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeMode, setComposeMode] = useState("New message");
   const [composeDraft, setComposeDraft] = useState<ComposeDraft>({});
@@ -77,6 +82,12 @@ export function MailProvider({ children }: { children: ReactNode }) {
     setComposeOpen(true);
   }
 
+  /** Switches the workspace and remembers it for the next launch. */
+  function setAccount(value: AccountSelection) {
+    writeStoredAccount(value);
+    setSelectedAccount(value);
+  }
+
   return (
     <MailContext.Provider
       value={{
@@ -85,7 +96,7 @@ export function MailProvider({ children }: { children: ReactNode }) {
         folder,
         setFolder,
         account,
-        setAccount: setSelectedAccount,
+        setAccount,
         composeOpen,
         setComposeOpen,
         composeMode,

@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 .tanstack
+.env
+.env.example
+
+docs
+plans
 
 # Tauri
 src-tauri/target

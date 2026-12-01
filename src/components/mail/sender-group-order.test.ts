@@ -19,6 +19,7 @@ function mail(address: string): Mail {
     unread: false,
     starred: false,
     important: false,
+    blocked: false,
     attachment: false,
     labelIds: [],
     folder: "inbox",

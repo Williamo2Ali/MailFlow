@@ -1,5 +1,6 @@
 mod archive;
 mod background;
+mod blocked;
 mod commands;
 mod db;
 mod error;
@@ -56,10 +57,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_accounts,
             commands::list_messages,
+            commands::cached_messages,
+            commands::set_active_account,
             commands::load_more_messages,
             commands::has_more_messages,
             commands::save_message_text,
             commands::message_action,
+            commands::block_sender,
+            commands::unblock_sender,
+            commands::list_blocked_senders,
             commands::empty_trash,
             commands::delete_messages_forever,
             commands::list_labels,

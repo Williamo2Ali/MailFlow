@@ -7,10 +7,11 @@ import {
   type ReactNode,
 } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import {
   Search,
   Plus,
+  Ban,
   Bell,
   Settings2,
   Check,
@@ -81,6 +82,7 @@ import {
   toggleSidebarAccount,
 } from "./sidebar-accounts";
 import { sidebarFolderName, splitAlerts } from "./notification-utils";
+import { refreshFolderFor } from "./folder-keys";
 
 /**
  * TanStack Router adds a bare `active` class to every link that matches the
@@ -150,10 +152,18 @@ function Shell({ children }: { children: ReactNode }) {
   const [labelTarget, setLabelTarget] = useState<Label | null>(null);
   const [labelName, setLabelName] = useState("");
   const accounts = useAccounts();
-  // A label is a view over cached mail, not a folder to refresh, so it shares
-  // the inbox sync instead of asking the provider for a folder that cannot exist.
-  const refreshFolder = folder.startsWith("label:") ? "inbox" : folder.toLowerCase();
+  // Labels and Blocked are views over a real folder, so they sync and page the
+  // folder that actually holds the mail instead of asking for a key that cannot
+  // exist at the provider.
+  const refreshFolder = refreshFolderFor(folder);
   const messages = useMessages(account, refreshFolder);
+  // The bar describes the list only: a folder sync in flight, not the cache read.
+  const syncing =
+    useIsFetching({
+      queryKey: ["messages", account],
+      predicate: (query) => query.queryKey[2] !== "@cached",
+    }) > 0;
+  const activeEmail = accounts.find((item) => item.id === account)?.email ?? "";
   const labels = useLabels(account);
   const createLabel = useCreateLabel();
   const renameLabel = useRenameLabel();
@@ -163,7 +173,7 @@ function Shell({ children }: { children: ReactNode }) {
   const alertTotal = alerts.length;
   const unreadInboxTotal = inboxAlerts.length;
   const drafts = messages.filter((m) => m.folder === "drafts").length;
-  const spam = messages.filter((m) => m.folder === "spam").length;
+  const spam = messages.filter((m) => m.folder === "spam" && !m.blocked).length;
   const archivedCount = useArchiveMarks(account).data?.length ?? 0;
   const primary = accounts.find((a) => !a.id.startsWith("acc_")) ?? accounts[0];
   const pendingReconnect = accounts.filter((a) => a.needsReconnect).length;
@@ -185,6 +195,7 @@ function Shell({ children }: { children: ReactNode }) {
     { name: "Drafts", Icon: FileText, count: drafts ? String(drafts) : "" },
     { name: "Archive", Icon: Archive, count: "" },
     { name: "Spam", Icon: ShieldAlert, count: spam ? String(spam) : "" },
+    { name: "Blocked", Icon: Ban, count: "" },
     { name: "Trash", Icon: Trash2, count: "" },
   ];
   function selectFolder(name: string) {
@@ -581,10 +592,13 @@ function Shell({ children }: { children: ReactNode }) {
                 ? "One account needs to be reconnected"
                 : `${pendingReconnect} accounts need to be reconnected`}
             </Link>
+          ) : syncing ? (
+            "Syncing…"
+          ) : activeEmail ? (
+            `${activeEmail} is up to date`
           ) : (
-            "All accounts up to date"
+            "Up to date"
           )}
-          <span className="mx-1">·</span>Last synced just now
         </span>
         <span>
           <CheckCheck size={11} />A little more focus. A little less noise.

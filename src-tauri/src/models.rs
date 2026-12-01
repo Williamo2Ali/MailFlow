@@ -68,6 +68,34 @@ pub struct EmptyTrashResult {
     pub failed: u32,
 }
 
+/// One sender rule, scoped to the account whose mail it hides.
+///
+/// `kind` is `address` or `domain`; `pattern` is lowercase and, for a domain,
+/// has no leading `@`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockedSender {
+    pub id: String,
+    pub account_id: String,
+    pub kind: String,
+    pub pattern: String,
+    pub created_at: String,
+}
+
+/// What one block request did.
+///
+/// `blocked` counts the cached messages that rule now hides, `moved` the ones
+/// the provider accepted into Spam, `failed` the refused ones that stay hidden
+/// locally, and `pending` how many are still waiting for the next refresh.
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockResult {
+    pub blocked: usize,
+    pub moved: usize,
+    pub failed: usize,
+    pub pending: usize,
+}
+
 /// A message summary shown in the list.
 ///
 /// `id` is the provider message id (prefixed with the account id so several
@@ -95,6 +123,9 @@ pub struct Mail {
     /// The provider's own importance signal (Gmail's `IMPORTANT` label, or
     /// Graph's `importance = high`), used by the inbox type views.
     pub important: bool,
+    /// Derived from the account's sender rules; MailFlow hides this mail from
+    /// the list and from Spam, and shows it under Blocked instead.
+    pub blocked: bool,
     pub attachment: bool,
     /// Metadata for every attachment, so the reading pane can offer a download
     /// without another round trip. The bytes never live in the cache.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type DragEvent } from "react";
-import { Archive, ChevronRight, Ellipsis, GripVertical, MailOpen, Trash2 } from "lucide-react";
+import { Archive, Ban, ChevronRight, Ellipsis, GripVertical, MailOpen, Trash2 } from "lucide-react";
 import type { SenderGroup } from "./sender-groups";
 import { Avatar, IconButton } from "./mail-primitives";
 import {
@@ -10,7 +10,33 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 /** The whole-group actions the header offers; the inbox owns their behaviour. */
-export type SenderGroupAction = "read" | "archive" | "trash";
+export type SenderGroupAction = "read" | "archive" | "trash" | "block";
+
+function groupActionIcon(action: SenderGroupAction) {
+  switch (action) {
+    case "read":
+      return <MailOpen />;
+    case "archive":
+      return <Archive />;
+    case "trash":
+      return <Trash2 />;
+    case "block":
+      return <Ban />;
+  }
+}
+
+function groupActionLabel(action: SenderGroupAction, inTrash: boolean): string {
+  switch (action) {
+    case "read":
+      return "Mark all as read";
+    case "archive":
+      return "Archive all";
+    case "trash":
+      return inTrash ? "Delete all permanently" : "Move all to Trash";
+    case "block":
+      return "Block sender";
+  }
+}
 
 /**
  * The collapsible header of one sender group.
@@ -133,14 +159,8 @@ export function SenderGroupHeader({
           <DropdownMenuContent align="end" className="action-menu">
             {actions.map((action) => (
               <DropdownMenuItem key={action} onClick={() => onAction(action)}>
-                {action === "read" ? <MailOpen /> : action === "archive" ? <Archive /> : <Trash2 />}
-                {action === "read"
-                  ? "Mark all as read"
-                  : action === "archive"
-                    ? "Archive all"
-                    : inTrash
-                      ? "Delete all permanently"
-                      : "Move all to Trash"}
+                {groupActionIcon(action)}
+                {groupActionLabel(action, inTrash)}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>

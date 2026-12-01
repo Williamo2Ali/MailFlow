@@ -11,6 +11,8 @@ import { isTauri, mailService } from "@/services";
 import type {
   Account,
   AccountSelection,
+  BlockedSender,
+  BlockResult,
   Label,
   Mail,
   MessageAction,
@@ -20,6 +22,29 @@ import type {
   SendReport,
 } from "@/types/domain";
 
+/** The cache key suffix for rows read without the network. */
+const CACHED_SUFFIX = "@cached";
+
+/** Options shared by every reader of the account list. */
+function accountsQueryOptions() {
+  return {
+    queryKey: ["accounts"] as const,
+    queryFn: () => mailService.listAccounts(),
+  };
+}
+
+/** Options shared by the list and the loading state for one account and folder. */
+function messagesQueryOptions(accountId: AccountSelection, folder: string) {
+  return {
+    queryKey: ["messages", accountId, folder] as const,
+    queryFn: () => mailService.listMessages({ accountId, folder }),
+    // No account is selected until the list resolves, and an empty id must not
+    // become a request for every account's mail.
+    enabled: accountId !== "",
+    staleTime: 15_000,
+  };
+}
+
 /**
  * Reads accounts through the service boundary.
  *
@@ -28,10 +53,7 @@ import type {
  * selected account and send a pointless request for mail that cannot exist.
  */
 export function useAccounts(): Account[] {
-  const { data } = useQuery({
-    queryKey: ["accounts"],
-    queryFn: () => mailService.listAccounts(),
-  });
+  const { data } = useQuery(accountsQueryOptions());
 
   return data ?? (isTauri() ? [] : sampleAccounts);
 }
@@ -41,6 +63,7 @@ export function useAccounts(): Account[] {
  *
  * The native layer refreshes the requested folder first, then returns all rows
  * it has cached, so switching folders never discards another folder's mail.
+ * While that sync runs, the rows the last session stored paint at once.
  */
 export function useMessages(accountId: AccountSelection, folder = "inbox"): Mail[] {
   const accounts = useAccounts();
@@ -51,17 +74,40 @@ export function useMessages(accountId: AccountSelection, folder = "inbox"): Mail
       : sampleMessages.filter((m) => m.accountId === accountId)
     : undefined;
 
-  const { data } = useQuery({
-    queryKey: ["messages", accountId, folder],
-    queryFn: () => mailService.listMessages({ accountId, folder }),
-    // No account is selected until the list resolves, and an empty id must not
-    // become a request for every account's mail.
-    enabled: accountId !== "",
+  const fresh = useQuery({
+    ...messagesQueryOptions(accountId, folder),
     ...(placeholder ? { placeholderData: placeholder } : {}),
-    staleTime: 15_000,
   });
 
-  return data ?? [];
+  // What the last session stored, read without the network. Only needed until
+  // the sync answers; the data stays in the cache afterwards.
+  const cached = useQuery({
+    queryKey: ["messages", accountId, CACHED_SUFFIX] as const,
+    queryFn: () => mailService.listCachedMessages(accountId),
+    enabled: accountId !== "" && fresh.data === undefined,
+    staleTime: Infinity,
+  });
+
+  return fresh.data ?? cached.data ?? [];
+}
+
+/**
+ * True while a list has nothing to show yet because the first load is still
+ * running (the accounts, or the first sync of this account and folder). Later
+ * background refreshes do not count, so the skeleton never flickers.
+ */
+export function useMessagesLoading(accountId: AccountSelection, folder = "inbox"): boolean {
+  const accounts = useQuery(accountsQueryOptions());
+  const fresh = useQuery(messagesQueryOptions(accountId, folder));
+
+  return accounts.isPending || (accountId !== "" && fresh.isPending);
+}
+
+/** Reports the account the interface shows, so background work follows it. */
+export function useReportActiveAccount(accountId: string) {
+  useEffect(() => {
+    void mailService.setActiveAccount(accountId || null).catch(() => undefined);
+  }, [accountId]);
 }
 
 /** Refreshes the newest page of a folder now, bypassing the 20 s throttle. */
@@ -220,6 +266,50 @@ export function useMessageAction() {
       void queryClient.invalidateQueries({ queryKey: ["messages"] });
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
       void queryClient.invalidateQueries({ queryKey: ["labels"] });
+    },
+  });
+}
+
+/** Every sender rule of one account, or of the whole selection. */
+export function useBlockedSenders(accountId: AccountSelection): BlockedSender[] {
+  const { data } = useQuery({
+    queryKey: ["blocked-senders", accountId],
+    queryFn: () => mailService.listBlockedSenders(accountId === "all" ? undefined : accountId),
+    staleTime: 30_000,
+  });
+
+  return data ?? [];
+}
+
+/** Hides a sender and moves its Inbox mail to Spam. */
+export function useBlockSender() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      accountId: string;
+      address: string;
+      blockAddress: boolean;
+      blockDomain: boolean;
+    }): Promise<BlockResult> => mailService.blockSender(input),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["messages"] });
+      void queryClient.invalidateQueries({ queryKey: ["blocked-senders"] });
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+  });
+}
+
+/** Removes one rule; mail already in Spam stays there. */
+export function useUnblockSender() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => mailService.unblockSender(id),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["messages"] });
+      void queryClient.invalidateQueries({ queryKey: ["blocked-senders"] });
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
 }

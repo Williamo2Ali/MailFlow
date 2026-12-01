@@ -14,6 +14,8 @@ import type {
   ArchivedMessageDetail,
   AttachmentInfo,
   AttachmentPreview,
+  BlockedSender,
+  BlockResult,
   BrowserInfo,
   DeleteResult,
   DraftDetails,
@@ -45,6 +47,10 @@ export type MailQuery = {
 export interface MailService {
   listAccounts(): Promise<Account[]>;
   listMessages(query: MailQuery): Promise<Mail[]>;
+  /** Cached rows only; never talks to a provider. Lets the list paint at once. */
+  listCachedMessages(accountId: AccountSelection): Promise<Mail[]>;
+  /** Tells the native layer which account the interface is showing. */
+  setActiveAccount(accountId: string | null): Promise<void>;
   /** Fetches the next older page and returns the full cached list. */
   loadMoreMessages(accountId: AccountSelection, folder: string): Promise<Mail[]>;
   /** Whether Gmail still has older messages for this folder. */
@@ -61,6 +67,22 @@ export interface MailService {
   unsubscribeMessage(messageId: string): Promise<UnsubscribeResult>;
   /** Stars, marks important, reads, archives, trashes, or spams a set of messages. */
   messageAction(messageIds: string[], action: MessageAction): Promise<void>;
+  /**
+   * Hides all mail from one sender and moves what is in Inbox to Spam.
+   *
+   * `blockAddress` and `blockDomain` may both be on; the domain is derived from
+   * the address. A public mailbox domain is refused in Rust.
+   */
+  blockSender(input: {
+    accountId: string;
+    address: string;
+    blockAddress: boolean;
+    blockDomain: boolean;
+  }): Promise<BlockResult>;
+  /** Removes one local rule; mail already in Spam stays there. */
+  unblockSender(id: string): Promise<void>;
+  /** Every blocked sender of one account, or of every account. */
+  listBlockedSenders(accountId?: string): Promise<BlockedSender[]>;
   /** Deletes messages for good. Only messages already in Trash are accepted. */
   deleteMessagesForever(messageIds: string[]): Promise<DeleteResult>;
   /** Empties the provider's Trash folder for good. */

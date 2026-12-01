@@ -18,6 +18,7 @@ function mail(overrides: Partial<Mail> = {}): Mail {
     unread: true,
     starred: false,
     important: false,
+    blocked: false,
     attachment: false,
     labelIds: [],
     folder: "inbox",
@@ -65,12 +66,26 @@ describe("splitAlerts", () => {
 
     expect(result).toEqual({ inbox: [], spam: [], all: [] });
   });
+
+  it("leaves blocked mail out of every count", () => {
+    // The person already said they never want to hear from this sender.
+    const result = splitAlerts([
+      mail({ blocked: true }),
+      mail({ folder: "spam", blocked: true }),
+      mail(),
+    ]);
+
+    expect(result.inbox).toHaveLength(1);
+    expect(result.spam).toHaveLength(0);
+    expect(result.all).toHaveLength(1);
+  });
 });
 
 describe("sidebarFolderName", () => {
   it("capitalises the known folders", () => {
     expect(sidebarFolderName("inbox")).toBe("Inbox");
     expect(sidebarFolderName("spam")).toBe("Spam");
+    expect(sidebarFolderName("blocked")).toBe("Blocked");
     expect(sidebarFolderName("trash")).toBe("Trash");
   });
 

@@ -28,7 +28,9 @@ export const accounts: Account[] = [
 
 export type { Mail } from "@/types/domain";
 
-const sampleMessages: (Omit<Mail, "labelIds" | "important"> & { important?: boolean })[] = [
+const sampleMessages: (Omit<Mail, "labelIds" | "important" | "blocked"> & {
+  important?: boolean;
+})[] = [
   {
     id: "1",
     accountId: "acc_gmail",
@@ -166,5 +168,6 @@ const sampleMessages: (Omit<Mail, "labelIds" | "important"> & { important?: bool
 export const messages: Mail[] = sampleMessages.map((message) => ({
   ...message,
   important: message.important ?? false,
+  blocked: false,
   labelIds: message.label ? [`label_${message.label}`] : [],
 }));
