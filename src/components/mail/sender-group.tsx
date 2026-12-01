@@ -88,7 +88,7 @@ export function SenderGroupHeader({
         <input
           ref={checkboxRef}
           type="checkbox"
-          className="email-row-check mail-check sender-group-check"
+          className="mail-check sender-group-check"
           aria-label={`Select all messages from ${newest.sender}`}
           checked={checked === "all"}
           onClick={(event) => event.stopPropagation()}

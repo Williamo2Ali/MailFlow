@@ -676,9 +676,9 @@ export function InboxView() {
       ? checkedIds.filter((value) => value !== id)
       : [...checkedIds, id];
     setCheckedIds(next);
-    // Unchecking the last message leaves selection mode, which hides the row
-    // checkboxes again.
-    if (next.length === 0) setSelectionMode(false);
+    // The picture in a row is its own checkbox: checking any row enters
+    // selection mode, and unchecking the last one leaves it.
+    setSelectionMode(next.length > 0);
   }
 
   /** Selects every member of one sender group, or clears them if all are on. */
@@ -723,37 +723,50 @@ export function InboxView() {
   /** One row, shared by the main list, the priority sections, and the extra pane. */
   function renderRow(m: MailMessage) {
     const report = m.folder === "sent" ? reportByMessage.get(m.id) : undefined;
+    const isChecked = checkedIds.includes(m.id);
     return (
       <article
-        className={`email-row${m.unread ? " unread" : ""}${selectedId === m.id ? " selected" : ""}${checkedIds.includes(m.id) ? " checked" : ""}`}
+        className={`email-row${m.unread ? " unread" : ""}${selectedId === m.id ? " selected" : ""}${isChecked ? " checked" : ""}`}
         role="button"
         tabIndex={0}
         aria-label={`${m.sender}: ${m.subject}${m.starred ? ", starred" : ""}${m.important ? ", important" : ""}`}
         aria-current={selectedId === m.id ? "true" : undefined}
-        onClick={() => selectMessage(m)}
+        onClick={() => (selectionMode ? toggleChecked(m.id) : selectMessage(m))}
         onKeyDown={(e) => {
           if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
-            selectMessage(m);
+            if (selectionMode) toggleChecked(m.id);
+            else selectMessage(m);
           }
         }}
       >
-        {selectionMode && (
-          <input
-            type="checkbox"
-            className="email-row-check mail-check"
-            aria-label={`Select email from ${m.sender}`}
-            checked={checkedIds.includes(m.id)}
-            onClick={(e) => e.stopPropagation()}
-            onChange={() => toggleChecked(m.id)}
-          />
-        )}
+        {/* The picture is the row's own checkbox, whether or not selection
+            mode is on: clicking it flips the avatar to a tick, and the flip
+            runs the other way when the row is unchecked again. */}
         <div className="email-row-avatar">
-          <Avatar
-            name={m.initials}
-            {...(m.avatar ? { src: m.avatar } : {})}
-            {...(m.tone ? { tone: m.tone } : {})}
-          />
+          <label className="row-select" onClick={(event) => event.stopPropagation()}>
+            <input
+              type="checkbox"
+              className="row-select-input"
+              aria-label={
+                isChecked ? `Deselect email from ${m.sender}` : `Select email from ${m.sender}`
+              }
+              checked={isChecked}
+              onChange={() => toggleChecked(m.id)}
+            />
+            <span className="row-select-faces">
+              <span className="row-select-face row-select-front">
+                <Avatar
+                  name={m.initials}
+                  {...(m.avatar ? { src: m.avatar } : {})}
+                  {...(m.tone ? { tone: m.tone } : {})}
+                />
+              </span>
+              <span className="row-select-face row-select-back" aria-hidden="true">
+                <Check />
+              </span>
+            </span>
+          </label>
           {(m.starred || m.important) && (
             <span
               className="row-flags"

@@ -1082,10 +1082,74 @@ body.resizing-sidebar .app-sidebar {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
-.email-row-check {
+/* The avatar is the row's checkbox. Clicking the picture flips it to a tick
+   and back, so the list never shows a second control beside the sender and the
+   picture never blinks out: the two faces turn in the same 34 px column. */
+.row-select {
+  position: relative;
+  display: block;
+  width: 34px;
+  height: 34px;
+  perspective: 320px;
+  cursor: pointer;
+}
+.row-select-input {
   position: absolute;
-  left: 4px;
-  top: 18px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+.row-select-faces {
+  display: block;
+  position: relative;
+  width: 34px;
+  height: 34px;
+  transform-style: preserve-3d;
+  transition: transform 260ms cubic-bezier(0.4, 0.1, 0.2, 1);
+}
+.row-select-input:checked + .row-select-faces {
+  transform: rotateY(180deg);
+}
+.row-select-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.row-select-front .avatar {
+  width: 34px;
+  height: 34px;
+  margin-top: 0;
+}
+.row-select-back {
+  transform: rotateY(180deg);
+  background: var(--primary);
+  color: #fff;
+}
+.row-select-back svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3;
+}
+.row-select:hover .row-select-front {
+  filter: brightness(0.96);
+}
+.row-select:has(.row-select-input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-select-faces {
+    transition: none;
+  }
 }
 .email-row.selected::before {
   content: "";
@@ -4360,6 +4424,13 @@ body.resizing-sidebar .app-sidebar {
     padding-top: 18px;
   }
   .email-row .avatar {
+    width: 38px;
+    height: 38px;
+  }
+  /* The flip needs the column, the faces, and the picture at one size. */
+  .row-select,
+  .row-select-faces,
+  .row-select-front .avatar {
     width: 38px;
     height: 38px;
   }

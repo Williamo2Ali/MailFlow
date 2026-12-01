@@ -2,7 +2,7 @@
 # one rustc job per core (20 here) exhausts memory and surfaces as
 # "os error 1455" instead of an out-of-memory message.
 [build]
-jobs = 4
+jobs = 2
 
 # Line tables are enough to point at a panic; full debug info is not needed for
 # the desktop shell and roughly doubles the memory each rustc job needs.
